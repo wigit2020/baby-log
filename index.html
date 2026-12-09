@@ -232,7 +232,7 @@ header .age{font-size:13px;color:var(--muted);margin-top:2px}
 const CONFIG = {
   supabaseUrl: 'https://lbabwebpynqcygzdvivx.supabase.co',        // e.g. https://abcdxyz.supabase.co
   supabaseAnonKey: 'sb_publishable_Kf7oNSuYv20nHC5adaWxjg_H6llcTnF',    // Project Settings → API → anon public key
-  vapidPublicKey: ''      // generated in Settings → Advanced → Generate push keys
+  vapidPublicKey: 'BMG_8Eu6NnaLhxT3jTUcjtEf4zWpn8AMo6ARDjiL8GlCxhXzLjxSeJ_BRyyXT8X1ty_3imjoOL4yp7yT3Q7OguI'      // generated in Settings → Advanced → Generate push keys
 };
 
 /* ---------- helpers ---------- */
@@ -801,9 +801,12 @@ const Sync = {
     if (!this.user){ this.setStatus('signedout'); return; }
     await this.loadHousehold();
   },
-  async loadHousehold(){
+  lastError: '',
+  async loadHousehold(){ this.lastError = '';
+    try { await this._loadHousehold(); } catch (e){ this.lastError = 'Sync problem: ' + (e.message || e); this.setStatus('error'); } },
+  async _loadHousehold(){
     const { data, error } = await this.sb.from('members').select('display_name, households(*)').eq('user_id', this.user.id).limit(1);
-    if (error){ this.setStatus('error'); return; }
+    if (error){ this.lastError = 'Could not load your baby log: ' + error.message; this.setStatus('error'); return; }
     if (!data.length){ this.setStatus('nohousehold'); return; }
     this.household = data[0].households; this.H = this.household.id;
     if (!device.byName && data[0].display_name){ device.byName = data[0].display_name; persistDevice(); }
@@ -868,12 +871,14 @@ const Sync = {
         <button class="btn block primary" id="hNew">Start a new baby log</button>
         <div class="field" style="margin-top:14px"><label>…or join your partner's with their code</label><input id="hCode" placeholder="6-letter code" style="text-transform:uppercase"></div>
         <button class="btn block" id="hJoin">Join</button>`;
-      $('#hNew').onclick = async () => { device.byName = $('#hName').value.trim(); persistDevice();
-        const { error } = await this.sb.rpc('create_household', { p_name: settings.babyName || 'Baby', p_display: device.byName }); if (error){ toast(error.message); return; }
-        await this.loadHousehold(); saveSettings(); };
-      $('#hJoin').onclick = async () => { device.byName = $('#hName').value.trim(); persistDevice();
-        const { error } = await this.sb.rpc('join_household', { p_code: $('#hCode').value.trim(), p_display: device.byName }); if (error){ toast(error.message); return; }
-        await this.loadHousehold(); };
+      const fail = e => { this.lastError = (e && e.message) || String(e); this.renderSyncArea(); };
+      $('#hNew').onclick = async () => { try { device.byName = $('#hName').value.trim(); persistDevice(); this.lastError = '';
+        const { error } = await this.sb.rpc('create_household', { p_name: settings.babyName || 'Baby', p_display: device.byName }); if (error) return fail({ message: 'Could not create: ' + error.message });
+        await this.loadHousehold(); if (this.H) saveSettings(); else this.renderSyncArea(); } catch (e){ fail(e); } };
+      $('#hJoin').onclick = async () => { try { device.byName = $('#hName').value.trim(); persistDevice(); this.lastError = '';
+        const { error } = await this.sb.rpc('join_household', { p_code: $('#hCode').value.trim(), p_display: device.byName }); if (error) return fail({ message: 'Could not join: ' + error.message });
+        await this.loadHousehold(); if (!this.H) this.renderSyncArea(); } catch (e){ fail(e); } };
+      if (this.lastError) el.insertAdjacentHTML('beforeend', `<p class="note" style="color:var(--danger);user-select:text">${esc(this.lastError)}</p>`);
       return;
     }
     el.innerHTML = `<p class="note" style="margin-top:0">Synced as ${esc(this.user.email)}. Your partner joins with this code:</p>
