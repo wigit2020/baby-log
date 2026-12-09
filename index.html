@@ -170,6 +170,7 @@ header .age{font-size:13px;color:var(--muted);margin-top:2px}
   </div>
   <div class="session hidden" id="breastSession">
     <span class="tot" id="sessTotal"></span>
+    <button class="btn" id="sessEdit">Edit</button>
     <button class="btn danger" id="sessDiscard">Discard</button>
     <button class="btn primary" id="sessDone">Done</button>
   </div>
@@ -229,8 +230,8 @@ header .age{font-size:13px;color:var(--muted);margin-top:2px}
    Leave blank to run in "this device only" mode.
    ========================================================= */
 const CONFIG = {
-  supabaseUrl: '',        // e.g. https://abcdxyz.supabase.co
-  supabaseAnonKey: '',    // Project Settings → API → anon public key
+  supabaseUrl: 'https://lbabwebpynqcygzdvivx.supabase.co',        // e.g. https://abcdxyz.supabase.co
+  supabaseAnonKey: 'sb_publishable_Kf7oNSuYv20nHC5adaWxjg_H6llcTnF',    // Project Settings → API → anon public key
   vapidPublicKey: ''      // generated in Settings → Advanced → Generate push keys
 };
 
@@ -344,6 +345,56 @@ function finishBreast(){
   ev.side_last = ev.segments[ev.segments.length - 1].side;
   saveEvent(ev, { notify: true });
   toast(`Saved · ${fmtDur(sideMs(ev,'L') + sideMs(ev,'R'))}, ended ${ev.side_last}`);
+}
+function openFeedTimeSheet(){
+  const ev = activeOf(['breast']); if (!ev) return;
+  const p2 = n => String(n).padStart(2,'0');
+  const sd = new Date(ev.start_at); const st0 = `${p2(sd.getHours())}:${p2(sd.getMinutes())}`;
+  const durOpts = ['<option value="">Still feeding</option>'];
+  for (let s = 15; s <= 3*3600; s += 15) durOpts.push(`<option value="${s}">${fmtClock(s*1000)}</option>`);
+  openSheet(`<h3>🤱 Adjust feed times</h3>
+    <div class="pair">
+      <div class="field"><label>Started</label><input id="fStart" type="time" value="${st0}"></div>
+      <div class="field"><label>Duration</label><select id="fDur">${durOpts.join('')}</select></div>
+    </div>
+    <p class="note">Changing the start adds or removes time from the first side. Picking a duration finishes and saves the feed that long after it started.</p>
+    <div class="sheet-actions"><button class="btn" id="fCancel">Cancel</button><button class="btn primary" id="fSave">Save</button></div>`);
+  $('#fCancel').onclick = closeSheet;
+  const lastSeg0 = ev.segments[ev.segments.length - 1];
+  if (!runningSeg(ev) && lastSeg0?.end){
+    const stop = ms(lastSeg0.end);
+    const pick = st => { const s = Math.min(3*3600, Math.max(15, Math.round((stop - st) / 15000) * 15)); $('#fDur').value = String(s); };
+    pick(ms(ev.start_at));
+    $('#fStart').addEventListener('change', () => { const sv = $('#fStart').value; if (!sv) return;
+      const [hh, mm] = sv.split(':').map(Number); const d = new Date(ms(ev.start_at)); d.setHours(hh, mm, 0, 0);
+      let st = d.getTime(); if (st > Date.now()) st -= DAY; pick(st); });
+  }
+  $('#fSave').onclick = () => {
+    const e = structuredClone(ev); const now = Date.now();
+    const sv = $('#fStart').value, dur = +$('#fDur').value;
+    if (sv && sv !== st0){
+      const [hh, mm] = sv.split(':').map(Number); const d = new Date(ms(ev.start_at)); d.setHours(hh, mm, 0, 0);
+      let st = d.getTime(); if (st > now) st -= DAY;
+      if (st > now){ toast('Start is in the future'); return; }
+      e.segments = e.segments.filter(s => !s.end || ms(s.end) > st);
+      if (!e.segments.length){ toast('Start is after the feed'); return; }
+      e.segments[0].start = new Date(st).toISOString(); e.start_at = e.segments[0].start;
+    }
+    if (dur){
+      const en = ms(e.start_at) + dur*1000;
+      if (en > now){ toast('That duration runs past now'); return; }
+      if (en <= ms(e.start_at)){ toast('End is before start'); return; }
+      e.segments = e.segments.filter(s => ms(s.start) < en);
+      const last = e.segments[e.segments.length - 1];
+      if (!last.end || ms(last.end) > en) last.end = new Date(en).toISOString();
+      e.segments = e.segments.filter(s => ms(s.end) - ms(s.start) >= 1000);
+      if (!e.segments.length){ toast('Feed too short'); return; }
+      e.end_at = e.segments[e.segments.length - 1].end; e.side_last = e.segments[e.segments.length - 1].side;
+      closeSheet(); saveEvent(e, { notify: true });
+      toast(`Saved · ${fmtDur(sideMs(e,'L') + sideMs(e,'R'))}, ended ${e.side_last}`); return;
+    }
+    closeSheet(); saveEvent(e); toast('Feed times updated');
+  };
 }
 function discardActive(types, label){
   let ev = activeOf(types); if (!ev) return; ev = structuredClone(ev); ev.deleted = true; saveEvent(ev);
@@ -836,6 +887,7 @@ const Sync = {
 $('#btnL').onclick = () => tapSide('L');
 $('#btnR').onclick = () => tapSide('R');
 $('#sessDone').onclick = finishBreast;
+$('#sessEdit').onclick = openFeedTimeSheet;
 $('#sessDiscard').onclick = () => discardActive(['breast'], 'Feed');
 $('#btnBottle').onclick = () => tapTimer('bottle');
 $('#btnPump').onclick = () => tapTimer('pump');
