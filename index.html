@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Baby Log">
+<meta name="theme-color" content="#11151f">
+<title>Baby Log</title>
+<meta name="claude:search" content="A baby tracker app for logging breastfeeding by side, bottle feeds, pumping, diapers and sleep with live timers. Parents tap big buttons to start and stop timers and scroll down for a daily overview with totals, a 24-hour strip and a timeline. Dark, phone-first layout similar to Huckleberry-style newborn trackers.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{
+  --bg:#0f131c; --card:#1a2030; --card2:#222a3d; --line:#2c3549; --text:#eef1f7; --muted:#9aa4b8;
+  --feed:#f2a65a; --feed-d:#4a3420; --diaper:#5fc6a8; --diaper-d:#1d3d35; --sleep:#9d8cf5; --sleep-d:#2c2750;
+  --danger:#ef6b6b; --radius:20px;
+}
+@media (prefers-color-scheme: light){
+  :root{ --bg:#f4f1ec; --card:#ffffff; --card2:#f3efe8; --line:#e4ddd2; --text:#1f2330; --muted:#6b7182;
+    --feed:#d9822b; --feed-d:#fbead8; --diaper:#2f9e80; --diaper-d:#dcf2eb; --sleep:#6f5ce0; --sleep-d:#e8e4fc; }
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+body{padding:calc(env(safe-area-inset-top) + 8px) 14px calc(env(safe-area-inset-bottom) + 40px);max-width:560px;margin:0 auto;user-select:none;-webkit-user-select:none}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+input,select{font:inherit;color:var(--text);background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:10px 12px;width:100%;user-select:text;-webkit-user-select:text}
+.hidden{display:none!important}
+header{display:flex;align-items:center;justify-content:space-between;padding:6px 4px 12px}
+header h1{font-size:22px;margin:0;font-weight:700;letter-spacing:-.3px}
+header .age{font-size:13px;color:var(--muted);margin-top:2px}
+.hbtns{display:flex;align-items:center;gap:6px}
+.sync{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;background:var(--card)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.dot.ok{background:#4cd08a}.dot.warn{background:#f0b44c}.dot.err{background:var(--danger)}
+.gear{width:40px;height:40px;border-radius:50%;background:var(--card);font-size:19px;display:grid;place-items:center}
+.card{background:var(--card);border-radius:var(--radius);padding:16px;margin-bottom:12px}
+.label{font-size:12px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted);font-weight:600}
+.big{font-size:30px;font-weight:700;letter-spacing:-.5px;margin-top:2px;font-variant-numeric:tabular-nums}
+.sub{font-size:13px;color:var(--muted);margin-top:3px;line-height:1.35}
+/* feeding */
+.feed-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.feed .big{color:var(--feed)}
+.mode{display:flex;flex-direction:column;align-items:center;gap:5px;font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.5px;padding-top:2px}
+.switch{position:relative;width:52px;height:31px;border-radius:999px;background:var(--card2);border:1px solid var(--line);transition:.2s}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:23px;height:23px;border-radius:50%;background:var(--muted);transition:.2s}
+.switch.on{background:var(--feed)}.switch.on::after{left:24px;background:#fff}
+.feed-buttons{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.side{position:relative;height:128px;border-radius:18px;background:var(--feed-d);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;transition:transform .08s}
+.side:active{transform:scale(.97)}
+.side-name{font-size:40px;font-weight:800;color:var(--feed);line-height:1}
+.side-label{font-size:14px;font-weight:600}
+.side-time{font-size:15px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--text)}
+.side.running{background:var(--feed);}
+.side.running .side-name,.side.running .side-time,.side.running .side-label{color:#1b1206}
+.side.paused{outline:2px solid var(--feed);outline-offset:-2px}
+.badge{position:absolute;top:9px;right:9px;font-size:10px;font-weight:800;letter-spacing:.5px;background:var(--feed);color:#1b1206;padding:3px 7px;border-radius:999px;text-transform:uppercase}
+.session{display:flex;align-items:center;gap:8px;margin-top:10px}
+.session .tot{flex:1;font-size:14px;color:var(--muted)}
+.btn{padding:11px 16px;border-radius:12px;background:var(--card2);font-weight:600;font-size:15px}
+.btn.primary{background:var(--feed);color:#1b1206}
+.btn.danger{color:var(--danger)}
+.btn.block{width:100%;margin-top:8px}
+/* half cards */
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.half{margin-bottom:0;display:flex;flex-direction:column;min-height:190px;transition:all .2s}
+.half .big{font-size:26px}
+.half .spacer{flex:1}
+.action{margin-top:12px;height:58px;border-radius:16px;font-weight:700;font-size:16px}
+#diaperCard .big{color:var(--diaper)} #diaperBtn{background:var(--diaper-d);color:var(--diaper)}
+#sleepCard .big{color:var(--sleep)} #sleepBtn{background:var(--sleep-d);color:var(--sleep)}
+#sleepBtn.running{background:var(--sleep);color:#fff}
+.row2.expanded{grid-template-columns:1fr}
+.row2.expanded #sleepCard{display:none}
+.choices{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:12px}
+.choices button{height:84px;border-radius:16px;background:var(--diaper-d);font-weight:700;font-size:15px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
+.choices button span{font-size:26px}
+.choices button:active{background:var(--diaper);color:#06201a}
+.cancel-x{margin-top:8px;color:var(--muted);font-size:14px;padding:8px}
+/* overview */
+.day-nav{display:flex;align-items:center;justify-content:space-between;margin:26px 4px 10px}
+.day-nav h2{font-size:20px;margin:0}
+.day-nav button{width:40px;height:40px;border-radius:50%;background:var(--card);font-size:20px}
+.day-nav button:disabled{opacity:.3}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stat{background:var(--card);border-radius:16px;padding:12px}
+.stat .v{font-size:21px;font-weight:700;font-variant-numeric:tabular-nums}
+.stat .k{font-size:11px;color:var(--muted);margin-top:2px;line-height:1.3}
+.strip{position:relative;height:34px;background:var(--card);border-radius:12px;margin:12px 0 4px;overflow:hidden}
+.strip i{position:absolute;top:0;bottom:0}
+.strip .s{background:var(--sleep);opacity:.75}
+.strip .f{background:var(--feed);width:3px;top:4px;bottom:4px;border-radius:2px}
+.strip .d{background:var(--diaper);width:7px;height:7px;border-radius:50%;top:auto;bottom:4px}
+.strip .now{background:var(--text);width:2px;opacity:.6}
+.strip-labels{display:flex;justify-content:space-between;font-size:10px;color:var(--muted);padding:0 2px 8px}
+.targets{font-size:13px;color:var(--muted);background:var(--card);border-radius:16px;padding:12px 14px;line-height:1.5;margin:10px 0}
+.targets b{color:var(--text)}
+.link{color:var(--feed);font-weight:600}
+.timeline .item{display:flex;gap:12px;align-items:center;background:var(--card);border-radius:14px;padding:12px 14px;margin-bottom:6px;width:100%;text-align:left}
+.item .ic{font-size:22px;width:30px;text-align:center}
+.item .t{font-size:13px;color:var(--muted);min-width:64px;font-variant-numeric:tabular-nums}
+.item .m{flex:1;font-size:15px;line-height:1.3}
+.item .by{font-size:11px;color:var(--muted)}
+.empty{text-align:center;color:var(--muted);padding:20px;font-size:14px}
+/* sheet */
+.backdrop{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:20;opacity:0;pointer-events:none;transition:.2s}
+.backdrop.open{opacity:1;pointer-events:auto}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:21;background:var(--card);border-radius:24px 24px 0 0;max-height:88vh;overflow:auto;padding:10px 18px calc(env(safe-area-inset-bottom) + 20px);transform:translateY(105%);transition:transform .25s;max-width:560px;margin:0 auto}
+.sheet.open{transform:none}
+.grab{width:40px;height:5px;border-radius:3px;background:var(--line);margin:0 auto 12px}
+.sheet h3{margin:0 0 12px;font-size:19px}
+.sheet h4{margin:20px 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted)}
+.field{margin-bottom:12px}
+.field label{display:block;font-size:13px;color:var(--muted);margin-bottom:5px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pair>*{min-width:0}
+.pair.dt{grid-template-columns:1fr}
+.seg{display:flex;background:var(--card2);border-radius:12px;padding:3px}
+.seg button{flex:1;padding:9px;border-radius:10px;font-weight:600;font-size:14px;color:var(--muted)}
+.seg button.on{background:var(--card);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.sheet-actions{display:flex;gap:8px;margin-top:16px}
+.sheet-actions .btn{flex:1}
+.note{font-size:12px;color:var(--muted);line-height:1.45;margin-top:8px}
+.wk{display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left;background:var(--card2);border-radius:12px;padding:11px 12px;margin-bottom:6px;font-size:14px}
+.wk.cur{outline:2px solid var(--feed)}
+.wk .w{font-weight:700;min-width:64px}
+.wk .d{flex:1;color:var(--muted);font-size:13px}
+.wk .e{font-size:11px;color:var(--feed);font-weight:700}
+.chk{display:flex;align-items:center;gap:10px;padding:8px 0;font-size:15px}
+.chk input{width:22px;height:22px}
+.code{font-family:ui-monospace,Menlo,monospace;font-size:13px;background:var(--card2);padding:8px 10px;border-radius:10px;word-break:break-all;user-select:text;-webkit-user-select:text}
+.toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 10px);transform:translateX(-50%) translateY(-200%);background:var(--text);color:var(--bg);padding:12px 16px;border-radius:14px;z-index:30;display:flex;gap:14px;align-items:center;font-size:14px;font-weight:600;transition:transform .25s;max-width:92vw}
+.toast.show{transform:translateX(-50%)}
+.toast button{color:var(--feed);font-weight:800}
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1 id="babyName">Baby</h1>
+    <div class="age" id="babyAge">Set birthdate in settings</div>
+  </div>
+  <div class="hbtns">
+    <div class="sync" id="syncPill"><span class="dot" id="syncDot"></span><span id="syncText">This device</span></div>
+    <button class="gear" id="gearBtn" aria-label="Settings">⚙︎</button>
+  </div>
+</header>
+
+<!-- FEEDING -->
+<section class="card feed">
+  <div class="feed-head">
+    <div>
+      <div class="label">Last feed</div>
+      <div class="big" id="feedSince">—</div>
+      <div class="sub" id="feedSub">No feeds yet</div>
+      <div class="sub" id="feedNext"></div>
+    </div>
+    <button class="mode" id="modeBtn" aria-label="Bottle mode">
+      <span class="switch" id="modeSwitch"></span><span>Bottle</span>
+    </button>
+  </div>
+
+  <div class="feed-buttons" id="breastBtns">
+    <button class="side" id="btnL"><span class="badge hidden" id="badgeL">Last</span><span class="side-name">L</span><span class="side-time" id="timeL">Start</span></button>
+    <button class="side" id="btnR"><span class="badge hidden" id="badgeR">Last</span><span class="side-name">R</span><span class="side-time" id="timeR">Start</span></button>
+  </div>
+  <div class="session hidden" id="breastSession">
+    <span class="tot" id="sessTotal"></span>
+    <button class="btn danger" id="sessDiscard">Discard</button>
+    <button class="btn primary" id="sessDone">Done</button>
+  </div>
+
+  <div class="feed-buttons hidden" id="bottleBtns">
+    <button class="side" id="btnBottle"><span class="side-name" style="font-size:32px">🍼</span><span class="side-label">Bottle</span><span class="side-time" id="timeBottle">Start</span></button>
+    <button class="side" id="btnPump"><span class="side-name" style="font-size:32px">🥛</span><span class="side-label">Pump</span><span class="side-time" id="timePump">Start</span></button>
+  </div>
+</section>
+
+<!-- DIAPER + SLEEP -->
+<div class="row2" id="row2">
+  <section class="card half" id="diaperCard">
+    <div class="label">Diaper</div>
+    <div class="big" id="diaperSince">—</div>
+    <div class="sub" id="diaperSub">None yet</div>
+    <div class="spacer"></div>
+    <button class="action" id="diaperBtn">Log diaper</button>
+    <div class="hidden" id="diaperChoices">
+      <div class="choices">
+        <button data-d="wet"><span>💧</span>Wet</button>
+        <button data-d="dirty"><span>💩</span>Dirty</button>
+        <button data-d="both"><span>💧💩</span>Both</button>
+      </div>
+      <button class="cancel-x" id="diaperCancel">Cancel</button>
+    </div>
+  </section>
+  <section class="card half" id="sleepCard">
+    <div class="label" id="sleepLabel">Awake</div>
+    <div class="big" id="sleepSince">—</div>
+    <div class="sub" id="sleepSub">No sleep logged</div>
+    <div class="spacer"></div>
+    <button class="action" id="sleepBtn">Start sleep</button>
+  </section>
+</div>
+
+<!-- TODAY -->
+<div class="day-nav">
+  <button id="prevDay" aria-label="Previous day">‹</button>
+  <h2 id="dayTitle">Today</h2>
+  <button id="nextDay" aria-label="Next day">›</button>
+</div>
+<div class="stats" id="stats"></div>
+<div class="strip" id="strip"></div>
+<div class="strip-labels"><span>12a</span><span>6a</span><span>12p</span><span>6p</span><span>12a</span></div>
+<div class="targets" id="targets"></div>
+<div class="timeline" id="timeline"></div>
+<button class="btn block" id="addEntry">+ Add a past entry</button>
+
+<div class="backdrop" id="backdrop"></div>
+<div class="sheet" id="sheet"><div class="grab"></div><div id="sheetBody"></div></div>
+<div class="toast" id="toast"><span id="toastMsg"></span><button id="toastBtn"></button></div>
+
+<script>
+/* =========================================================
+   CONFIG — fill these in once after setting up Supabase.
+   Leave blank to run in "this device only" mode.
+   ========================================================= */
+const CONFIG = {
+  supabaseUrl: '',        // e.g. https://abcdxyz.supabase.co
+  supabaseAnonKey: '',    // Project Settings → API → anon public key
+  vapidPublicKey: ''      // generated in Settings → Advanced → Generate push keys
+};
+
+/* ---------- helpers ---------- */
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const MIN = 6e4, HOUR = 36e5, DAY = 864e5;
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() :
+  'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random()*16|0; return (c==='x'?r:(r&3|8)).toString(16); }));
+const nowISO = () => new Date().toISOString();
+const ms = iso => new Date(iso).getTime();
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function jget(k, d){ try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } }
+function jset(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+function fmtDur(m){ if (m < 0) m = 0; const t = Math.floor(m/MIN); if (t < 60) return t + 'm'; const h = Math.floor(t/60), r = t%60; return h + 'h ' + r + 'm'; }
+function fmtClock(m){ const s = Math.floor(Math.max(0,m)/1000), h = Math.floor(s/3600), mm = Math.floor(s%3600/60), ss = s%60;
+  return (h ? h + ':' + String(mm).padStart(2,'0') : mm) + ':' + String(ss).padStart(2,'0'); }
+function fmtTime(t){ return new Date(t).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'}); }
+function fmtOz(n){ return (Math.round(n*10)/10).toString(); }
+function toLocalInput(t){ const d = new Date(t); const p = n => String(n).padStart(2,'0');
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; }
+function fromLocalInput(v){ return v ? new Date(v).toISOString() : null; }
+function startOfDay(t){ const d = new Date(t); d.setHours(0,0,0,0); return d.getTime(); }
+
+/* ---------- state ---------- */
+const K = { ev: 'bt.events', set: 'bt.settings', dev: 'bt.device' };
+let events = jget(K.ev, []);
+let settings = Object.assign({ babyName: 'Baby', birthdate: '', schedule: {}, quietStart: 21, quietEnd: 6 }, jget(K.set, {}));
+let device = Object.assign({ feedMode: 'breast', byName: '', pending: [], notifyQueue: [], config: {} }, jget(K.dev, {}));
+let viewDay = startOfDay(Date.now());
+let diaperOpen = false;
+
+const persistEvents = () => jset(K.ev, events);
+const persistSettings = () => jset(K.set, settings);
+const persistDevice = () => jset(K.dev, device);
+const live = () => events.filter(e => !e.deleted);
+const byStartDesc = (a, b) => ms(b.start_at) - ms(a.start_at);
+const activeOf = types => live().filter(e => types.includes(e.type) && !e.end_at).sort(byStartDesc)[0];
+const lastOf = types => live().filter(e => types.includes(e.type)).sort(byStartDesc)[0];
+
+/* ---------- schedule (pediatric guidance defaults) ----------
+   Sources: AAP/HealthyChildren.org (feeding frequency & amounts), CDC, KidsHealth,
+   Cleveland Clinic & Sleep Foundation (wake windows, total sleep). Adjust with your pediatrician. */
+const SCHEDULE_BY_MONTH = {
+  0: { breastMin:1.5, breastMax:3,   bottleMin:2,   bottleMax:3,   ozMin:2, ozMax:3, wakeMin:30,  wakeMax:60,  sleepMin:14, sleepMax:17, wetMin:6 },
+  1: { breastMin:2,   breastMax:3,   bottleMin:3,   bottleMax:4,   ozMin:3, ozMax:4, wakeMin:45,  wakeMax:75,  sleepMin:14, sleepMax:17, wetMin:6 },
+  2: { breastMin:2.5, breastMax:3.5, bottleMin:3,   bottleMax:4,   ozMin:4, ozMax:5, wakeMin:60,  wakeMax:90,  sleepMin:14, sleepMax:17, wetMin:6 },
+  3: { breastMin:3,   breastMax:3.5, bottleMin:3,   bottleMax:4,   ozMin:4, ozMax:6, wakeMin:75,  wakeMax:105, sleepMin:14, sleepMax:17, wetMin:6 },
+  4: { breastMin:3,   breastMax:4,   bottleMin:3,   bottleMax:4,   ozMin:5, ozMax:6, wakeMin:90,  wakeMax:135, sleepMin:12, sleepMax:16, wetMin:6 },
+  5: { breastMin:3,   breastMax:4,   bottleMin:3.5, bottleMax:4.5, ozMin:6, ozMax:7, wakeMin:120, wakeMax:150, sleepMin:12, sleepMax:16, wetMin:6 },
+  6: { breastMin:3,   breastMax:4,   bottleMin:4,   bottleMax:5,   ozMin:6, ozMax:8, wakeMin:150, wakeMax:180, sleepMin:12, sleepMax:16, wetMin:6 }
+};
+const MAX_WEEK = 52;
+function monthForWeek(w){ return w < 4 ? 0 : w < 8 ? 1 : w < 12 ? 2 : w < 17 ? 3 : w < 22 ? 4 : w < 26 ? 5 : 6; }
+function defaultForWeek(w){ return { ...SCHEDULE_BY_MONTH[monthForWeek(w)] }; }
+function scheduleFor(w){ w = Math.max(0, Math.min(MAX_WEEK, w ?? 4)); return { ...defaultForWeek(w), ...(settings.schedule?.[w] || {}) }; }
+function babyWeek(){ if (!settings.birthdate) return null; const b = new Date(settings.birthdate + 'T00:00:00').getTime(); return Math.max(0, Math.floor((Date.now() - b) / (7*DAY))); }
+function curSchedule(){ return scheduleFor(babyWeek() ?? 4); }
+function ageText(){
+  if (!settings.birthdate) return 'Set birthdate in ⚙︎ settings';
+  const b = new Date(settings.birthdate + 'T00:00:00'); const days = Math.floor((Date.now() - b) / DAY);
+  if (days < 0) return 'Due soon';
+  const w = Math.floor(days/7), d = days % 7;
+  return `${w} week${w===1?'':'s'}${d ? ' ' + d + ' day' + (d===1?'':'s') : ''} old · Week ${w} schedule`;
+}
+
+/* ---------- saving ---------- */
+function saveEvent(ev, opts = {}){
+  ev.updated_at = nowISO();
+  if (!ev.by) ev.by = device.byName || '';
+  const i = events.findIndex(e => e.id === ev.id);
+  if (i >= 0) events[i] = ev; else events.push(ev);
+  persistEvents();
+  if (!device.pending.includes(ev.id)) device.pending.push(ev.id);
+  if (opts.notify && !device.notifyQueue.includes(ev.id)) device.notifyQueue.push(ev.id);
+  persistDevice();
+  Sync.flush();
+  renderAll();
+}
+function saveSettings(){
+  settings.tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  settings.resolved = Array.from({length: MAX_WEEK + 1}, (_, w) => scheduleFor(w)); // used by the reminder job
+  persistSettings(); Sync.pushSettings(); renderAll();
+}
+
+/* ---------- FEEDING: breast ---------- */
+const runningSeg = ev => (ev.segments || []).find(s => !s.end);
+function sideMs(ev, side, now = Date.now()){
+  return (ev.segments || []).filter(s => s.side === side).reduce((a, s) => a + ((s.end ? ms(s.end) : now) - ms(s.start)), 0);
+}
+function lastBreastSide(){
+  const ev = live().filter(e => e.type === 'breast' && e.end_at).sort(byStartDesc)[0];
+  if (!ev) return null;
+  if (ev.side_last) return ev.side_last;
+  const segs = ev.segments || []; return segs.length ? segs[segs.length - 1].side : null;
+}
+function tapSide(side){
+  const now = nowISO(); let ev = activeOf(['breast']);
+  if (!ev){ saveEvent({ id: uid(), type: 'breast', start_at: now, end_at: null, segments: [{ side, start: now, end: null }] }); return; }
+  ev = structuredClone(ev); const run = runningSeg(ev);
+  if (run){ run.end = now; if (run.side !== side) ev.segments.push({ side, start: now, end: null }); }
+  else ev.segments.push({ side, start: now, end: null });
+  saveEvent(ev);
+}
+function finishBreast(){
+  let ev = activeOf(['breast']); if (!ev) return; ev = structuredClone(ev);
+  const now = nowISO(); const run = runningSeg(ev); if (run) run.end = now;
+  ev.segments = ev.segments.filter(s => ms(s.end) - ms(s.start) >= 1000);
+  if (!ev.segments.length){ ev.deleted = true; saveEvent(ev); toast('Feed too short — not saved'); return; }
+  ev.end_at = ev.segments[ev.segments.length - 1].end;
+  ev.side_last = ev.segments[ev.segments.length - 1].side;
+  saveEvent(ev, { notify: true });
+  toast(`Saved · ${fmtDur(sideMs(ev,'L') + sideMs(ev,'R'))}, ended ${ev.side_last}`);
+}
+function discardActive(types, label){
+  let ev = activeOf(types); if (!ev) return; ev = structuredClone(ev); ev.deleted = true; saveEvent(ev);
+  toast(label + ' discarded', 'Undo', () => { const e = structuredClone(ev); e.deleted = false; saveEvent(e); });
+}
+
+/* ---------- FEEDING: bottle & pump ---------- */
+function tapTimer(type){
+  const ev = activeOf([type]);
+  if (!ev){ saveEvent({ id: uid(), type, start_at: nowISO(), end_at: null }); return; }
+  openAmountSheet(ev, nowISO());
+}
+function openAmountSheet(ev, endISO){
+  const isBottle = ev.type === 'bottle';
+  let milk = ev.milk || 'formula';
+  openSheet(`
+    <h3>${isBottle ? '🍼 Bottle' : '🥛 Pump'} · ${fmtDur(ms(endISO) - ms(ev.start_at))}</h3>
+    ${isBottle ? `
+      <div class="field"><label>Amount (oz) — required</label><input id="aOz" type="number" inputmode="decimal" step="0.25" min="0" placeholder="e.g. 3.5"></div>
+      <div class="field"><label>Milk</label><div class="seg" id="aMilk"><button data-v="formula">Formula</button><button data-v="breast">Breast milk</button></div></div>
+    ` : `
+      <div class="pair">
+        <div class="field"><label>Left (oz)</label><input id="aL" type="number" inputmode="decimal" step="0.25" min="0" placeholder="0"></div>
+        <div class="field"><label>Right (oz)</label><input id="aR" type="number" inputmode="decimal" step="0.25" min="0" placeholder="0"></div>
+      </div>`}
+    <div class="pair dt">
+      <div class="field"><label>Started</label><input id="aStart" type="datetime-local" value="${toLocalInput(ev.start_at)}"></div>
+      <div class="field"><label>Ended</label><input id="aEnd" type="datetime-local" value="${toLocalInput(endISO)}"></div>
+    </div>
+    <div class="sheet-actions"><button class="btn" id="aKeep">Keep timing</button><button class="btn primary" id="aSave" disabled style="opacity:.4">Save</button></div>
+    <button class="btn block danger" id="aDiscard">Discard</button>`);
+  const valid = () => isBottle ? +$('#aOz').value > 0 : ($('#aL').value !== '' || $('#aR').value !== '') && (+$('#aL').value + +$('#aR').value) > 0;
+  const upd = () => { const ok = valid(); $('#aSave').disabled = !ok; $('#aSave').style.opacity = ok ? 1 : .4; };
+  $$('#sheetBody input').forEach(i => i.addEventListener('input', upd));
+  if (isBottle){ const setMilk = v => { milk = v; $$('#aMilk button').forEach(b => b.classList.toggle('on', b.dataset.v === v)); };
+    setMilk(milk); $$('#aMilk button').forEach(b => b.onclick = () => setMilk(b.dataset.v)); }
+  $('#aKeep').onclick = closeSheet;
+  $('#aDiscard').onclick = () => { closeSheet(); discardActive([ev.type], isBottle ? 'Bottle' : 'Pump'); };
+  $('#aSave').onclick = () => {
+    if (!valid()) return; const e = structuredClone(ev);
+    e.start_at = fromLocalInput($('#aStart').value) || e.start_at;
+    e.end_at = fromLocalInput($('#aEnd').value) || endISO;
+    if (isBottle){ e.amount_oz = +$('#aOz').value; e.milk = milk; }
+    else { e.left_oz = +$('#aL').value || 0; e.right_oz = +$('#aR').value || 0; }
+    closeSheet(); saveEvent(e, { notify: true });
+    toast(isBottle ? `Bottle saved · ${fmtOz(e.amount_oz)} oz` : `Pump saved · ${fmtOz(e.left_oz + e.right_oz)} oz`);
+  };
+  setTimeout(() => (isBottle ? $('#aOz') : $('#aL')).focus(), 300);
+}
+
+/* ---------- DIAPER ---------- */
+function setDiaperOpen(v){ diaperOpen = v; $('#row2').classList.toggle('expanded', v);
+  $('#diaperChoices').classList.toggle('hidden', !v); $('#diaperBtn').classList.toggle('hidden', v); }
+function logDiaper(kind){
+  const t = nowISO(); const ev = { id: uid(), type: 'diaper', start_at: t, end_at: t, diaper: kind };
+  saveEvent(ev, { notify: true }); setDiaperOpen(false);
+  toast({wet:'💧 Wet', dirty:'💩 Dirty', both:'💧💩 Both'}[kind] + ' diaper logged', 'Undo', () => { const e = structuredClone(ev); e.deleted = true; saveEvent(e); });
+}
+
+/* ---------- SLEEP ---------- */
+function toggleSleep(){
+  const act = activeOf(['sleep']);
+  if (act){ const e = structuredClone(act); e.end_at = nowISO(); saveEvent(e, { notify: true }); toast('Awake · slept ' + fmtDur(ms(e.end_at) - ms(e.start_at))); }
+  else { saveEvent({ id: uid(), type: 'sleep', start_at: nowISO(), end_at: null }, { notify: true }); }
+}
+
+/* ---------- RENDER: live cards ---------- */
+function renderLive(){
+  const now = Date.now(); const sch = curSchedule();
+  // feeding
+  const bottleMode = device.feedMode === 'bottle';
+  $('#modeSwitch').classList.toggle('on', bottleMode);
+  $('#breastBtns').classList.toggle('hidden', bottleMode);
+  $('#bottleBtns').classList.toggle('hidden', !bottleMode);
+  const lf = lastOf(['breast', 'bottle']);
+  if (lf){
+    $('#feedSince').textContent = fmtDur(now - ms(lf.start_at)) + ' ago';
+    const running = !lf.end_at;
+    let detail = lf.type === 'breast'
+      ? (running ? 'Breastfeeding now' : `Breast · ${fmtDur(ms(lf.end_at) - ms(lf.start_at))} · ended ${lf.side_last || ''}`)
+      : (running ? 'Bottle in progress' : `Bottle · ${fmtOz(lf.amount_oz || 0)} oz`);
+    $('#feedSub').textContent = `Started ${fmtTime(lf.start_at)} · ${detail}`;
+    const mn = lf.type === 'bottle' ? sch.bottleMin : sch.breastMin, mx = lf.type === 'bottle' ? sch.bottleMax : sch.breastMax;
+    const a = ms(lf.start_at) + mn*HOUR, b = ms(lf.start_at) + mx*HOUR;
+    $('#feedNext').textContent = running ? '' : now > b ? `Past the ${mx}h mark — feed due` : now >= a ? `Feed window open until ${fmtTime(b)}` : `Next feed ~${fmtTime(a)}–${fmtTime(b)}`;
+  } else { $('#feedSince').textContent = '—'; $('#feedSub').textContent = 'No feeds yet'; $('#feedNext').textContent = ''; }
+
+  const ab = activeOf(['breast']); const run = ab && runningSeg(ab); const lastSide = lastBreastSide();
+  for (const s of ['L','R']){
+    const btn = $('#btn' + s), t = $('#time' + s), badge = $('#badge' + s);
+    btn.classList.toggle('running', !!(run && run.side === s));
+    btn.classList.toggle('paused', !!(ab && !run && sideMs(ab, s) > 0));
+    if (ab){ const sm = sideMs(ab, s, now); t.textContent = run && run.side === s ? fmtClock(sm) : sm ? fmtClock(sm) + ' · paused' : 'Switch'; }
+    else t.textContent = 'Start';
+    badge.classList.toggle('hidden', !!ab || lastSide !== s);
+  }
+  $('#breastSession').classList.toggle('hidden', !ab || bottleMode);
+  if (ab) $('#sessTotal').textContent = `Total ${fmtClock(sideMs(ab,'L',now) + sideMs(ab,'R',now))}` + (run ? '' : ' · paused');
+
+  for (const [type, id] of [['bottle','Bottle'], ['pump','Pump']]){
+    const a = activeOf([type]); $('#btn' + id).classList.toggle('running', !!a);
+    $('#time' + id).textContent = a ? fmtClock(now - ms(a.start_at)) + ' · Stop' : 'Start';
+  }
+  if (!bottleMode && (activeOf(['bottle']) || activeOf(['pump']))) $('#feedNext').textContent = 'Bottle/pump timer running — flip to Bottle';
+
+  // diaper
+  const ld = lastOf(['diaper']);
+  const dayStart = startOfDay(now);
+  const todayD = live().filter(e => e.type === 'diaper' && ms(e.start_at) >= dayStart);
+  const wet = todayD.filter(e => e.diaper !== 'dirty').length, dirty = todayD.filter(e => e.diaper !== 'wet').length;
+  if (ld){ $('#diaperSince').textContent = fmtDur(now - ms(ld.start_at)) + ' ago';
+    $('#diaperSub').textContent = `${({wet:'Wet',dirty:'Dirty',both:'Wet + dirty'})[ld.diaper]} · ${fmtTime(ld.start_at)} · today ${wet}💧 ${dirty}💩`; }
+  else { $('#diaperSince').textContent = '—'; $('#diaperSub').textContent = 'None yet'; }
+
+  // sleep
+  const as = activeOf(['sleep']);
+  const btn = $('#sleepBtn'); btn.classList.toggle('running', !!as);
+  if (as){ $('#sleepLabel').textContent = 'Asleep'; $('#sleepSince').textContent = fmtClock(now - ms(as.start_at));
+    $('#sleepSub').textContent = 'Since ' + fmtTime(as.start_at); btn.textContent = 'Wake up'; }
+  else {
+    btn.textContent = 'Start sleep'; $('#sleepLabel').textContent = 'Awake';
+    const ls = live().filter(e => e.type === 'sleep' && e.end_at).sort((a, b) => ms(b.end_at) - ms(a.end_at))[0];
+    if (ls){ const awake = now - ms(ls.end_at); $('#sleepSince').textContent = fmtDur(awake);
+      const a = ms(ls.end_at) + sch.wakeMin*MIN, b = ms(ls.end_at) + sch.wakeMax*MIN;
+      $('#sleepSub').textContent = now > b ? `Past ${sch.wakeMax}m wake window` : `Nap window ${fmtTime(a)}–${fmtTime(b)}`; }
+    else { $('#sleepSince').textContent = '—'; $('#sleepSub').textContent = 'No sleep logged'; }
+  }
+}
+
+/* ---------- RENDER: header + overview ---------- */
+function renderHeader(){ $('#babyName').textContent = settings.babyName || 'Baby'; $('#babyAge').textContent = ageText(); }
+
+function dayEvents(d0){ const d1 = d0 + DAY, now = Date.now();
+  return live().filter(e => ms(e.start_at) < d1 && (e.end_at ? ms(e.end_at) : now) >= d0); }
+function describe(e){
+  const dur = e.end_at ? fmtDur(ms(e.end_at) - ms(e.start_at)) : 'in progress';
+  switch (e.type){
+    case 'breast': return ['🤱', `Breastfeed · ${dur}`, e.end_at ? `L ${fmtDur(sideMs(e,'L'))} · R ${fmtDur(sideMs(e,'R'))} · ended ${e.side_last || '?'}` : ''];
+    case 'bottle': return ['🍼', `Bottle · ${e.end_at ? fmtOz(e.amount_oz || 0) + ' oz' : dur}`, e.end_at ? `${e.milk === 'breast' ? 'Breast milk' : 'Formula'} · ${dur}` : ''];
+    case 'pump':   return ['🥛', `Pump · ${e.end_at ? fmtOz((e.left_oz||0) + (e.right_oz||0)) + ' oz' : dur}`, e.end_at ? `L ${fmtOz(e.left_oz||0)} · R ${fmtOz(e.right_oz||0)} oz · ${dur}` : ''];
+    case 'diaper': return [{wet:'💧',dirty:'💩',both:'💧💩'}[e.diaper] || '🧷', ({wet:'Wet diaper',dirty:'Dirty diaper',both:'Wet + dirty diaper'})[e.diaper] || 'Diaper', ''];
+    case 'sleep':  return ['😴', `Sleep · ${dur}`, e.end_at ? `${fmtTime(e.start_at)}–${fmtTime(e.end_at)}` : 'Asleep now'];
+  }
+  return ['•', e.type, ''];
+}
+function renderOverview(){
+  const d0 = viewDay, d1 = d0 + DAY, now = Date.now(), today = startOfDay(now);
+  $('#dayTitle').textContent = d0 === today ? 'Today' : d0 === today - DAY ? 'Yesterday' : new Date(d0).toLocaleDateString([], {weekday:'short', month:'short', day:'numeric'});
+  $('#nextDay').disabled = d0 >= today;
+  const evs = dayEvents(d0); const starts = evs.filter(e => ms(e.start_at) >= d0);
+  const feeds = starts.filter(e => e.type === 'breast' || e.type === 'bottle');
+  const breastL = starts.filter(e => e.type === 'breast').reduce((a, e) => a + sideMs(e,'L'), 0);
+  const breastR = starts.filter(e => e.type === 'breast').reduce((a, e) => a + sideMs(e,'R'), 0);
+  const bottleOz = starts.filter(e => e.type === 'bottle' && e.end_at).reduce((a, e) => a + (e.amount_oz || 0), 0);
+  const pumpOz = starts.filter(e => e.type === 'pump' && e.end_at).reduce((a, e) => a + (e.left_oz || 0) + (e.right_oz || 0), 0);
+  const diapers = starts.filter(e => e.type === 'diaper');
+  const wet = diapers.filter(e => e.diaper !== 'dirty').length, dirty = diapers.filter(e => e.diaper !== 'wet').length;
+  const sleeps = evs.filter(e => e.type === 'sleep');
+  const clip = e => Math.max(0, Math.min(d1, e.end_at ? ms(e.end_at) : now) - Math.max(d0, ms(e.start_at)));
+  const sleepMs = sleeps.reduce((a, e) => a + clip(e), 0);
+  const longest = sleeps.reduce((a, e) => Math.max(a, (e.end_at ? ms(e.end_at) : now) - ms(e.start_at)), 0);
+  $('#stats').innerHTML = [
+    [feeds.length, 'feeds'], [fmtDur(breastL + breastR), `breast · L ${fmtDur(breastL)} / R ${fmtDur(breastR)}`],
+    [fmtOz(bottleOz) + ' oz', 'bottle' + (pumpOz ? ` · pumped ${fmtOz(pumpOz)} oz` : '')],
+    [wet, 'wet diapers'], [dirty, 'dirty diapers'], [fmtDur(sleepMs), `sleep · ${sleeps.length} sleeps, longest ${fmtDur(longest)}`]
+  ].map(([v, k]) => `<div class="stat"><div class="v">${v}</div><div class="k">${k}</div></div>`).join('');
+
+  // 24h strip
+  const pct = t => ((t - d0) / DAY * 100).toFixed(2) + '%';
+  let strip = sleeps.map(e => `<i class="s" style="left:${pct(Math.max(d0, ms(e.start_at)))};width:calc(${pct(Math.min(d1, e.end_at ? ms(e.end_at) : now))} - ${pct(Math.max(d0, ms(e.start_at)))})"></i>`).join('');
+  strip += feeds.map(e => `<i class="f" style="left:${pct(ms(e.start_at))}"></i>`).join('');
+  strip += diapers.map(e => `<i class="d" style="left:calc(${pct(ms(e.start_at))} - 3px)"></i>`).join('');
+  if (d0 === today) strip += `<i class="now" style="left:${pct(now)}"></i>`;
+  $('#strip').innerHTML = strip;
+
+  // targets
+  const w = babyWeek(); const s = curSchedule();
+  const perDay = [Math.round(24 / s.breastMax), Math.round(24 / s.breastMin)];
+  $('#targets').innerHTML = `<b>${w === null ? 'Default (1 month)' : 'Week ' + w} targets:</b> breastfeed every ${s.breastMin}–${s.breastMax}h (~${perDay[0]}–${perDay[1]}/day) · bottle ${s.ozMin}–${s.ozMax} oz every ${s.bottleMin}–${s.bottleMax}h · wake windows ${s.wakeMin}–${s.wakeMax}m · ${s.sleepMin}–${s.sleepMax}h sleep · ${s.wetMin}+ wet diapers. <button class="link" id="editSched">Adjust</button>`;
+  $('#editSched').onclick = openScheduleSheet;
+
+  // timeline
+  const list = [...evs].sort(byStartDesc);
+  $('#timeline').innerHTML = list.length ? list.map(e => { const [ic, m, sub] = describe(e);
+    return `<button class="item" data-id="${e.id}"><span class="t">${fmtTime(e.start_at)}</span><span class="ic">${ic}</span><span class="m">${esc(m)}${sub ? `<div class="by">${esc(sub)}</div>` : ''}${e.by ? `<div class="by">by ${esc(e.by)}</div>` : ''}</span></button>`; }).join('')
+    : `<div class="empty">Nothing logged ${d0 === today ? 'yet today' : 'this day'}.</div>`;
+  $$('#timeline .item').forEach(b => b.onclick = () => openEditSheet(events.find(e => e.id === b.dataset.id)));
+}
+function renderAll(){ renderHeader(); renderLive(); renderOverview(); }
+
+/* ---------- sheets ---------- */
+function openSheet(html){ $('#sheetBody').innerHTML = html; $('#sheet').classList.add('open'); $('#backdrop').classList.add('open'); $('#sheet').scrollTop = 0; }
+function closeSheet(){ $('#sheet').classList.remove('open'); $('#backdrop').classList.remove('open'); if (document.activeElement) document.activeElement.blur(); }
+$('#backdrop').onclick = closeSheet;
+
+let toastTimer;
+function toast(msg, btnText, fn){
+  $('#toastMsg').textContent = msg; const b = $('#toastBtn');
+  b.textContent = btnText || ''; b.classList.toggle('hidden', !btnText);
+  b.onclick = () => { fn && fn(); $('#toast').classList.remove('show'); };
+  $('#toast').classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').classList.remove('show'), btnText ? 5000 : 2500);
+}
+
+/* ---------- edit / add entries ---------- */
+function openEditSheet(ev, isNew){
+  if (!ev) return; ev = structuredClone(ev);
+  const t = ev.type; const L = Math.round(sideMs(ev,'L')/MIN), R = Math.round(sideMs(ev,'R')/MIN);
+  openSheet(`
+    <h3>${isNew ? 'Add ' : 'Edit '}${({breast:'breastfeed',bottle:'bottle',pump:'pump',diaper:'diaper',sleep:'sleep'})[t]}</h3>
+    ${t === 'diaper' ? `<div class="field"><label>Type</label><div class="seg" id="eKind"><button data-v="wet">💧 Wet</button><button data-v="dirty">💩 Dirty</button><button data-v="both">Both</button></div></div>
+      <div class="field"><label>Time</label><input id="eStart" type="datetime-local" value="${toLocalInput(ev.start_at)}"></div>` : ''}
+    ${t === 'breast' ? `<div class="field"><label>Started</label><input id="eStart" type="datetime-local" value="${toLocalInput(ev.start_at)}"></div>
+      <div class="pair"><div class="field"><label>Left (min)</label><input id="eL" type="number" inputmode="numeric" min="0" value="${L}"></div>
+      <div class="field"><label>Right (min)</label><input id="eR" type="number" inputmode="numeric" min="0" value="${R}"></div></div>
+      <div class="field"><label>Ended on</label><div class="seg" id="eSide"><button data-v="L">Left</button><button data-v="R">Right</button></div></div>` : ''}
+    ${['bottle','pump','sleep'].includes(t) ? `<div class="pair dt"><div class="field"><label>Started</label><input id="eStart" type="datetime-local" value="${toLocalInput(ev.start_at)}"></div>
+      <div class="field"><label>Ended${t === 'sleep' ? ' (blank = still asleep)' : ''}</label><input id="eEnd" type="datetime-local" value="${ev.end_at ? toLocalInput(ev.end_at) : ''}"></div></div>` : ''}
+    ${t === 'bottle' ? `<div class="field"><label>Amount (oz)</label><input id="eOz" type="number" inputmode="decimal" step="0.25" value="${ev.amount_oz ?? ''}"></div>
+      <div class="field"><label>Milk</label><div class="seg" id="eMilk"><button data-v="formula">Formula</button><button data-v="breast">Breast milk</button></div></div>` : ''}
+    ${t === 'pump' ? `<div class="pair"><div class="field"><label>Left (oz)</label><input id="ePL" type="number" inputmode="decimal" step="0.25" value="${ev.left_oz ?? ''}"></div>
+      <div class="field"><label>Right (oz)</label><input id="ePR" type="number" inputmode="decimal" step="0.25" value="${ev.right_oz ?? ''}"></div></div>` : ''}
+    <div class="sheet-actions"><button class="btn" id="eCancel">Cancel</button><button class="btn primary" id="eSave">Save</button></div>
+    ${isNew ? '' : '<button class="btn block danger" id="eDel">Delete entry</button>'}`);
+  const segPick = (sel, val, cb) => { const set = v => { $$(sel + ' button').forEach(b => b.classList.toggle('on', b.dataset.v === v)); cb(v); }; set(val); $$(sel + ' button').forEach(b => b.onclick = () => set(b.dataset.v)); };
+  let kind = ev.diaper || 'wet', side = ev.side_last || 'R', milk = ev.milk || 'formula';
+  if (t === 'diaper') segPick('#eKind', kind, v => kind = v);
+  if (t === 'breast') segPick('#eSide', side, v => side = v);
+  if (t === 'bottle') segPick('#eMilk', milk, v => milk = v);
+  $('#eCancel').onclick = closeSheet;
+  if (!isNew) $('#eDel').onclick = () => { ev.deleted = true; closeSheet(); saveEvent(ev); toast('Entry deleted', 'Undo', () => { ev.deleted = false; saveEvent(ev); }); };
+  $('#eSave').onclick = () => {
+    ev.start_at = fromLocalInput($('#eStart').value) || ev.start_at;
+    if (t === 'diaper'){ ev.diaper = kind; ev.end_at = ev.start_at; }
+    if (t === 'breast'){
+      const l = Math.max(0, +$('#eL').value || 0) * MIN, r = Math.max(0, +$('#eR').value || 0) * MIN;
+      if (!l && !r){ toast('Enter minutes for at least one side'); return; }
+      const first = side === 'L' ? ['R', r] : ['L', l], last = side === 'L' ? ['L', l] : ['R', r];
+      const st = ms(ev.start_at); ev.segments = [];
+      if (first[1]) ev.segments.push({ side: first[0], start: new Date(st).toISOString(), end: new Date(st + first[1]).toISOString() });
+      const ls = st + first[1]; if (last[1]) ev.segments.push({ side: last[0], start: new Date(ls).toISOString(), end: new Date(ls + last[1]).toISOString() });
+      ev.end_at = ev.segments[ev.segments.length - 1].end; ev.side_last = ev.segments[ev.segments.length - 1].side;
+    }
+    if (['bottle','pump','sleep'].includes(t)){
+      ev.end_at = fromLocalInput($('#eEnd').value);
+      if (t !== 'sleep' && !ev.end_at){ toast('Add an end time'); return; }
+      if (ev.end_at && ms(ev.end_at) < ms(ev.start_at)){ toast('End is before start'); return; }
+    }
+    if (t === 'bottle'){ if (!(+$('#eOz').value > 0)){ toast('Enter the amount'); return; } ev.amount_oz = +$('#eOz').value; ev.milk = milk; }
+    if (t === 'pump'){ ev.left_oz = +$('#ePL').value || 0; ev.right_oz = +$('#ePR').value || 0; if (!(ev.left_oz + ev.right_oz > 0)){ toast('Enter the amounts'); return; } }
+    closeSheet(); saveEvent(ev); toast(isNew ? 'Entry added' : 'Entry updated');
+  };
+}
+function openAddSheet(){
+  openSheet(`<h3>Add a past entry</h3><div class="choices" style="grid-template-columns:repeat(3,1fr)">
+    ${[['breast','🤱','Breast'],['bottle','🍼','Bottle'],['pump','🥛','Pump'],['diaper','🧷','Diaper'],['sleep','😴','Sleep']].map(([v,i,l]) => `<button data-t="${v}" style="background:var(--card2)"><span>${i}</span>${l}</button>`).join('')}</div>`);
+  $$('#sheetBody [data-t]').forEach(b => b.onclick = () => {
+    const t = b.dataset.t; const end = Math.min(Date.now(), viewDay + DAY - MIN);
+    const base = { id: uid(), type: t, start_at: new Date(end - 20*MIN).toISOString(), end_at: new Date(end).toISOString() };
+    if (t === 'breast'){ base.segments = [{ side: 'L', start: base.start_at, end: new Date(end - 10*MIN).toISOString() }, { side: 'R', start: new Date(end - 10*MIN).toISOString(), end: base.end_at }]; base.side_last = 'R'; }
+    if (t === 'diaper'){ base.start_at = base.end_at; base.diaper = 'wet'; }
+    if (t === 'sleep') base.start_at = new Date(end - 60*MIN).toISOString();
+    openEditSheet(base, true);
+  });
+}
+
+/* ---------- schedule editor ---------- */
+function openScheduleSheet(){
+  const cur = babyWeek();
+  const rows = Array.from({length: 27}, (_, w) => w).map(w => { const s = scheduleFor(w); const edited = settings.schedule?.[w];
+    return `<button class="wk ${w === cur ? 'cur' : ''}" data-w="${w}"><span class="w">Wk ${w}</span><span class="d">feed ${s.breastMin}–${s.breastMax}h · ${s.ozMin}–${s.ozMax} oz · wake ${s.wakeMin}–${s.wakeMax}m</span>${edited ? '<span class="e">EDITED</span>' : ''}</button>`; }).join('');
+  openSheet(`<h3>Schedule by week</h3>
+    <p class="note" style="margin-top:0">Starting points come from AAP/HealthyChildren, CDC and children's-hospital guidance on feeding, plus commonly cited wake-window ranges. Every baby is different — tune these with your pediatrician. Reminders and nap windows use the current week.</p>
+    ${rows}<p class="note">Weeks after 26 use the 6-month defaults.</p>`);
+  $$('#sheetBody .wk').forEach(b => b.onclick = () => openWeekSheet(+b.dataset.w));
+}
+function openWeekSheet(w){
+  const s = scheduleFor(w); const fields = [
+    ['breastMin','breastMax','Breastfeed every (hours)'], ['bottleMin','bottleMax','Bottle every (hours)'],
+    ['ozMin','ozMax','Bottle amount (oz)'], ['wakeMin','wakeMax','Wake window (minutes)'], ['sleepMin','sleepMax','Total sleep per day (hours)']];
+  openSheet(`<h3>Week ${w}${w === babyWeek() ? ' (this week)' : ''}</h3>
+    ${fields.map(([a,b,l]) => `<div class="field"><label>${l}</label><div class="pair"><input id="w_${a}" type="number" inputmode="decimal" step="0.25" value="${s[a]}"><input id="w_${b}" type="number" inputmode="decimal" step="0.25" value="${s[b]}"></div></div>`).join('')}
+    <div class="field"><label>Wet diapers per day (at least)</label><input id="w_wetMin" type="number" inputmode="numeric" value="${s.wetMin}"></div>
+    <label class="chk"><input type="checkbox" id="wFwd"> Also apply to the following weeks</label>
+    <div class="sheet-actions"><button class="btn" id="wReset">Reset to default</button><button class="btn primary" id="wSave">Save</button></div>
+    <button class="btn block" id="wBack">‹ Back to all weeks</button>`);
+  $('#wBack').onclick = openScheduleSheet;
+  $('#wReset').onclick = () => { delete settings.schedule[w]; saveSettings(); openScheduleSheet(); toast('Week ' + w + ' reset'); };
+  $('#wSave').onclick = () => {
+    const v = {}; for (const [a,b] of fields){ v[a] = +$('#w_' + a).value; v[b] = +$('#w_' + b).value; } v.wetMin = +$('#w_wetMin').value;
+    const weeks = $('#wFwd').checked ? Array.from({length: MAX_WEEK - w + 1}, (_, i) => w + i) : [w];
+    settings.schedule = settings.schedule || {}; weeks.forEach(x => settings.schedule[x] = { ...v });
+    saveSettings(); openScheduleSheet(); toast(weeks.length > 1 ? `Weeks ${w}–${MAX_WEEK} updated` : `Week ${w} updated`);
+  };
+}
+
+/* ---------- settings ---------- */
+function cfg(){ return { url: device.config.url || CONFIG.supabaseUrl, key: device.config.key || CONFIG.supabaseAnonKey, vapid: device.config.vapid || CONFIG.vapidPublicKey }; }
+function openSettings(){
+  const c = cfg(); const st = Sync.status;
+  openSheet(`<h3>Settings</h3>
+    <h4>Baby</h4>
+    <div class="field"><label>Name</label><input id="sName" value="${esc(settings.babyName)}"></div>
+    <div class="field"><label>Birthdate (sets the week-by-week schedule)</label><input id="sBirth" type="date" value="${esc(settings.birthdate)}"></div>
+    <div class="field"><label>Your name on this phone (shows who logged what)</label><input id="sBy" value="${esc(device.byName)}" placeholder="e.g. Will"></div>
+    <button class="btn block primary" id="sSaveBaby">Save</button>
+    <button class="btn block" id="sSched">Feeding & sleep schedule by week ›</button>
+
+    <h4>Sync & sharing</h4>
+    <div id="syncArea"></div>
+
+    <h4>Notifications</h4>
+    <div id="pushArea"></div>
+
+    <h4>Widget & Shortcuts</h4>
+    <div id="widgetArea"></div>
+
+    <h4>Advanced</h4>
+    <button class="btn block" id="sKeys">Generate push keys (one-time setup)</button>
+    <div id="keysOut"></div>
+    <button class="btn block" id="sCfg">Connection settings</button>
+    <div id="cfgOut"></div>
+    <button class="btn block" id="sExport">Export data (JSON)</button>
+    <p class="note">Data is saved on this phone${st === 'synced' ? ' and synced to your shared Supabase database' : ''}.</p>`);
+  $('#sSaveBaby').onclick = () => { settings.babyName = $('#sName').value.trim() || 'Baby'; settings.birthdate = $('#sBirth').value;
+    device.byName = $('#sBy').value.trim(); persistDevice(); saveSettings(); Sync.updateMemberName(); toast('Saved'); };
+  $('#sSched').onclick = openScheduleSheet;
+  $('#sKeys').onclick = genKeys;
+  $('#sCfg').onclick = () => { $('#cfgOut').innerHTML = `
+      <div class="field"><label>Supabase URL</label><input id="cUrl" value="${esc(c.url)}" placeholder="https://xxxx.supabase.co"></div>
+      <div class="field"><label>Supabase anon key</label><input id="cKey" value="${esc(c.key)}"></div>
+      <div class="field"><label>VAPID public key</label><input id="cVap" value="${esc(c.vapid)}"></div>
+      <button class="btn block primary" id="cSave">Save & reload</button>
+      <p class="note">Tip: once it works, paste these into the CONFIG block at the top of index.html so every phone picks them up automatically.</p>`;
+    $('#cSave').onclick = () => { device.config = { url: $('#cUrl').value.trim(), key: $('#cKey').value.trim(), vapid: $('#cVap').value.trim() }; persistDevice(); location.reload(); }; };
+  $('#sExport').onclick = () => { const blob = new Blob([JSON.stringify({ settings, events: live() }, null, 2)], {type: 'application/json'});
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'baby-log-export.json'; a.click(); };
+  Sync.renderSyncArea(); renderPushArea(); renderWidgetArea();
+}
+async function genKeys(){
+  try {
+    const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+    const raw = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
+    const pub = btoa(String.fromCharCode(...raw)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+    const priv = (await crypto.subtle.exportKey('jwk', kp.privateKey)).d;
+    $('#keysOut').innerHTML = `<p class="note">Public key → CONFIG.vapidPublicKey <b>and</b> Supabase secret VAPID_PUBLIC_KEY:</p><div class="code">${pub}</div>
+      <p class="note">Private key → Supabase secret VAPID_PRIVATE_KEY only. Never put it in index.html:</p><div class="code">${priv}</div>
+      <p class="note">Generate these once. If you make new ones, both phones need to turn notifications off and on again.</p>`;
+  } catch (e){ $('#keysOut').innerHTML = `<p class="note">Couldn't generate keys here: ${esc(e.message)}</p>`; }
+}
+function renderWidgetArea(){
+  const el = $('#widgetArea'); if (!el) return;
+  if (Sync.status !== 'synced'){ el.innerHTML = '<p class="note">Available after sync is set up.</p>'; return; }
+  el.innerHTML = `<p class="note" style="margin-top:0">Widget token. Paste it into the Scriptable widget script and the Shortcuts. Anyone with it can see and log entries, so keep it private.</p>
+    <div class="code">${esc(Sync.household.widget_token)}</div><button class="btn block" id="wCopy">Copy token</button>`;
+  $('#wCopy').onclick = () => navigator.clipboard?.writeText(Sync.household.widget_token).then(() => toast('Copied'));
+}
+
+/* ---------- push notifications ---------- */
+const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+function urlB64ToUint8Array(b64){ const p = '='.repeat((4 - b64.length % 4) % 4); const s = atob((b64 + p).replace(/-/g,'+').replace(/_/g,'/')); return Uint8Array.from([...s].map(c => c.charCodeAt(0))); }
+async function currentSub(){ try { if (!('serviceWorker' in navigator)) return null; const r = await navigator.serviceWorker.getRegistration(); return r ? await r.pushManager.getSubscription() : null; } catch { return null; } }
+async function renderPushArea(){
+  const el = $('#pushArea'); if (!el) return;
+  if (Sync.status !== 'synced'){ el.innerHTML = '<p class="note" style="margin-top:0">Set up sync first. Reminders are sent by a small free scheduled job on your Supabase project. Claude isn\'t involved.</p>'; return; }
+  if (!('PushManager' in window) || !isStandalone()){ el.innerHTML = '<p class="note" style="margin-top:0">On iPhone, open the app from its Home Screen icon (Share → Add to Home Screen), then come back here to turn on notifications.</p>'; return; }
+  if (!cfg().vapid){ el.innerHTML = '<p class="note" style="margin-top:0">Add the VAPID public key (Advanced → Connection settings) to enable notifications.</p>'; return; }
+  const sub = await currentSub(); let prefs = { feed: true, nap: true, partner: true, napQuiet: true };
+  if (sub){ const row = await Sync.getSubPrefs(sub.endpoint); if (row) prefs = Object.assign(prefs, row); }
+  el.innerHTML = sub ? `
+    <label class="chk"><input type="checkbox" id="pFeed" ${prefs.feed ? 'checked' : ''}> Feed due reminders</label>
+    <label class="chk"><input type="checkbox" id="pNap" ${prefs.nap ? 'checked' : ''}> Wake window ending (nap time)</label>
+    <label class="chk"><input type="checkbox" id="pQuiet" ${prefs.napQuiet ? 'checked' : ''}> Mute nap alerts ${settings.quietStart}:00–${settings.quietEnd}:00</label>
+    <label class="chk"><input type="checkbox" id="pPartner" ${prefs.partner ? 'checked' : ''}> When the other parent logs something</label>
+    <button class="btn block" id="pTest">Send a test notification</button>
+    <button class="btn block danger" id="pOff">Turn off on this phone</button>`
+    : `<button class="btn block primary" id="pOn">Turn on notifications</button>`;
+  if (!sub){ $('#pOn').onclick = enablePush; return; }
+  const savePrefs = () => Sync.saveSubPrefs(sub.endpoint, { feed: $('#pFeed').checked, nap: $('#pNap').checked, napQuiet: $('#pQuiet').checked, partner: $('#pPartner').checked });
+  ['#pFeed','#pNap','#pQuiet','#pPartner'].forEach(s => $(s).onchange = savePrefs);
+  $('#pTest').onclick = async () => { const r = await Sync.invoke({ kind: 'test' }); toast(r ? 'Test sent' : 'Test failed — check function setup'); };
+  $('#pOff').onclick = async () => { await Sync.deleteSub(sub.endpoint); await sub.unsubscribe(); renderPushArea(); toast('Notifications off'); };
+}
+async function enablePush(){
+  try {
+    const perm = await Notification.requestPermission(); if (perm !== 'granted'){ toast('Permission not granted'); return; }
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToUint8Array(cfg().vapid) });
+    await Sync.saveSub(sub); renderPushArea(); toast('Notifications on');
+  } catch (e){ toast('Could not enable: ' + e.message); }
+}
+
+/* ---------- SYNC (Supabase) ---------- */
+const Sync = {
+  sb: null, user: null, household: null, H: null, status: 'local', channel: null, busy: false,
+  setStatus(s, msg){ this.status = s;
+    const map = { local: ['', 'This device'], signedout: ['warn', 'Not signed in'], nohousehold: ['warn', 'Not linked'], synced: ['ok', 'Synced'], offline: ['warn', 'Offline'], error: ['err', msg || 'Sync error'] };
+    const [cls, txt] = map[s] || map.local; $('#syncDot').className = 'dot ' + cls; $('#syncText').textContent = txt;
+    if ($('#syncArea')) this.renderSyncArea(); },
+  async init(){
+    const c = cfg(); if (!c.url || !c.key){ this.setStatus('local'); return; }
+    try { const m = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm'); this.sb = m.createClient(c.url, c.key); }
+    catch { this.setStatus('error', 'Offline'); return; }
+    const { data: { session } } = await this.sb.auth.getSession(); this.user = session?.user || null;
+    if (!this.user){ this.setStatus('signedout'); return; }
+    await this.loadHousehold();
+  },
+  async loadHousehold(){
+    const { data, error } = await this.sb.from('members').select('display_name, households(*)').eq('user_id', this.user.id).limit(1);
+    if (error){ this.setStatus('error'); return; }
+    if (!data.length){ this.setStatus('nohousehold'); return; }
+    this.household = data[0].households; this.H = this.household.id;
+    if (!device.byName && data[0].display_name){ device.byName = data[0].display_name; persistDevice(); }
+    const remote = this.household.settings || {};
+    if (Object.keys(remote).length){ settings = Object.assign(settings, remote); persistSettings(); } else this.pushSettings();
+    events.forEach(e => { if (!device.pending.includes(e.id)) device.pending.push(e.id); }); persistDevice();
+    await this.pull(); this.subscribe(); this.setStatus('synced'); await this.flush(); renderAll();
+  },
+  toRow(e){ const { id, type, start_at, end_at, by, updated_at, deleted, ...data } = e;
+    return { id, household_id: this.H, type, start_at, end_at, data, by_name: by || null, updated_at, deleted: !!deleted }; },
+  fromRow(r){ return { ...(r.data || {}), id: r.id, type: r.type, start_at: r.start_at, end_at: r.end_at, by: r.by_name || '', updated_at: r.updated_at, deleted: r.deleted }; },
+  merge(rows){ let changed = false;
+    for (const r of rows){ const e = this.fromRow(r); const i = events.findIndex(x => x.id === e.id);
+      if (i < 0){ events.push(e); changed = true; }
+      else if (ms(e.updated_at) >= ms(events[i].updated_at || 0) && !device.pending.includes(e.id)){ events[i] = e; changed = true; } }
+    if (changed){ persistEvents(); renderAll(); } },
+  async pull(){ if (!this.H) return;
+    const since = new Date(Date.now() - 45*DAY).toISOString();
+    const { data, error } = await this.sb.from('events').select('*').eq('household_id', this.H).or(`start_at.gte."${since}",end_at.is.null`).order('start_at', { ascending: false }).limit(3000);
+    if (error){ this.setStatus('offline'); return; } this.merge(data); },
+  subscribe(){ if (this.channel) this.sb.removeChannel(this.channel);
+    this.channel = this.sb.channel('h-' + this.H)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'events', filter: 'household_id=eq.' + this.H }, p => p.new && this.merge([p.new]))
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'households', filter: 'id=eq.' + this.H }, p => { this.household = p.new; settings = Object.assign(settings, p.new.settings || {}); persistSettings(); renderAll(); })
+      .subscribe(); },
+  async flush(){
+    if (!this.sb || !this.H || this.busy) return; this.busy = true;
+    try {
+      const ids = [...device.pending]; const rows = ids.map(id => events.find(e => e.id === id)).filter(Boolean).map(e => this.toRow(e));
+      if (rows.length){ const { error } = await this.sb.from('events').upsert(rows); if (error) throw error;
+        device.pending = device.pending.filter(id => !ids.includes(id)); persistDevice(); }
+      for (const id of [...device.notifyQueue]){ this.invoke({ kind: 'partner', event_id: id }); device.notifyQueue = device.notifyQueue.filter(x => x !== id); }
+      persistDevice(); if (this.status !== 'synced') this.setStatus('synced');
+    } catch { this.setStatus('offline'); } finally { this.busy = false; }
+  },
+  async invoke(body){ try { const { error } = await this.sb.functions.invoke('push', { body }); return !error; } catch { return false; } },
+  async pushSettings(){ if (!this.sb || !this.H) return; const { error } = await this.sb.from('households').update({ settings }).eq('id', this.H); if (error) this.setStatus('offline'); },
+  async updateMemberName(){ if (!this.sb || !this.H || !device.byName) return; await this.sb.from('members').update({ display_name: device.byName }).eq('household_id', this.H).eq('user_id', this.user.id); },
+  async saveSub(sub){ const j = sub.toJSON(); const { error } = await this.sb.from('push_subscriptions').upsert({ endpoint: j.endpoint, household_id: this.H, user_id: this.user.id, p256dh: j.keys.p256dh, auth: j.keys.auth }); if (error) throw error; },
+  async getSubPrefs(endpoint){ const { data } = await this.sb.from('push_subscriptions').select('prefs').eq('endpoint', endpoint).maybeSingle(); return data?.prefs; },
+  async saveSubPrefs(endpoint, prefs){ await this.sb.from('push_subscriptions').update({ prefs }).eq('endpoint', endpoint); toast('Saved'); },
+  async deleteSub(endpoint){ await this.sb.from('push_subscriptions').delete().eq('endpoint', endpoint); },
+  renderSyncArea(){
+    const el = $('#syncArea'); if (!el) return;
+    if (this.status === 'local'){ el.innerHTML = `<p class="note" style="margin-top:0">Right now everything stays on this phone. To share with your wife, set up the free Supabase database (see the setup guide), then enter its details under Advanced → Connection settings.</p>`; return; }
+    if (this.status === 'error' && !this.sb){ el.innerHTML = '<p class="note" style="margin-top:0">Can\'t reach the sync service. Check your connection.</p>'; return; }
+    if (!this.user){
+      el.innerHTML = `<div class="field"><label>Email</label><input id="aEmail" type="email" autocomplete="username"></div>
+        <div class="field"><label>Password</label><input id="aPass" type="password" autocomplete="current-password"></div>
+        <div class="sheet-actions"><button class="btn" id="aUp">Create account</button><button class="btn primary" id="aIn">Sign in</button></div>
+        <p class="note">You each use your own account. Then link both accounts to the same baby with a join code.</p>`;
+      const go = async up => { const email = $('#aEmail').value.trim(), password = $('#aPass').value;
+        const { data, error } = up ? await this.sb.auth.signUp({ email, password }) : await this.sb.auth.signInWithPassword({ email, password });
+        if (error){ toast(error.message); return; }
+        if (up && !data.session){ toast('Check your email to confirm, then sign in'); return; }
+        this.user = data.user; await this.loadHousehold(); if (this.status === 'nohousehold') this.setStatus('nohousehold'); };
+      $('#aUp').onclick = () => go(true); $('#aIn').onclick = () => go(false); return;
+    }
+    if (!this.H){
+      el.innerHTML = `<p class="note" style="margin-top:0">Signed in as ${esc(this.user.email)}.</p>
+        <div class="field"><label>Your name</label><input id="hName" value="${esc(device.byName)}" placeholder="e.g. Will"></div>
+        <button class="btn block primary" id="hNew">Start a new baby log</button>
+        <div class="field" style="margin-top:14px"><label>…or join your partner's with their code</label><input id="hCode" placeholder="6-letter code" style="text-transform:uppercase"></div>
+        <button class="btn block" id="hJoin">Join</button>`;
+      $('#hNew').onclick = async () => { device.byName = $('#hName').value.trim(); persistDevice();
+        const { error } = await this.sb.rpc('create_household', { p_name: settings.babyName || 'Baby', p_display: device.byName }); if (error){ toast(error.message); return; }
+        await this.loadHousehold(); saveSettings(); };
+      $('#hJoin').onclick = async () => { device.byName = $('#hName').value.trim(); persistDevice();
+        const { error } = await this.sb.rpc('join_household', { p_code: $('#hCode').value.trim(), p_display: device.byName }); if (error){ toast(error.message); return; }
+        await this.loadHousehold(); };
+      return;
+    }
+    el.innerHTML = `<p class="note" style="margin-top:0">Synced as ${esc(this.user.email)}. Your partner joins with this code:</p>
+      <div class="code" style="font-size:20px;text-align:center;letter-spacing:3px">${esc(this.household.join_code)}</div>
+      <button class="btn block" id="hOut">Sign out</button>`;
+    $('#hOut').onclick = async () => { await this.sb.auth.signOut(); location.reload(); };
+  }
+};
+
+/* ---------- wiring ---------- */
+$('#btnL').onclick = () => tapSide('L');
+$('#btnR').onclick = () => tapSide('R');
+$('#sessDone').onclick = finishBreast;
+$('#sessDiscard').onclick = () => discardActive(['breast'], 'Feed');
+$('#btnBottle').onclick = () => tapTimer('bottle');
+$('#btnPump').onclick = () => tapTimer('pump');
+$('#modeBtn').onclick = () => { device.feedMode = device.feedMode === 'bottle' ? 'breast' : 'bottle'; persistDevice(); renderLive(); };
+$('#diaperBtn').onclick = () => setDiaperOpen(true);
+$('#diaperCancel').onclick = () => setDiaperOpen(false);
+$$('#diaperChoices [data-d]').forEach(b => b.onclick = () => logDiaper(b.dataset.d));
+$('#sleepBtn').onclick = toggleSleep;
+$('#prevDay').onclick = () => { viewDay = startOfDay(viewDay - DAY/2); renderOverview(); };
+$('#nextDay').onclick = () => { viewDay = Math.min(startOfDay(Date.now()), startOfDay(viewDay + DAY*1.5)); renderOverview(); };
+$('#addEntry').onclick = openAddSheet;
+$('#gearBtn').onclick = openSettings;
+$('#syncPill').onclick = openSettings;
+
+document.addEventListener('visibilitychange', () => { if (!document.hidden){ renderAll(); Sync.pull(); Sync.flush(); } });
+window.addEventListener('online', () => Sync.flush());
+setInterval(renderLive, 1000);
+setInterval(() => { renderOverview(); Sync.flush(); }, 30000);
+
+if (!settings.resolved) saveSettings();
+renderAll();
+Sync.init();
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
