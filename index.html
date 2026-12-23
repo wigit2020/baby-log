@@ -270,7 +270,17 @@ const persistDevice = () => jset(K.dev, device);
 const live = () => events.filter(e => !e.deleted);
 const byStartDesc = (a, b) => ms(b.start_at) - ms(a.start_at);
 const activeOf = types => live().filter(e => types.includes(e.type) && !e.end_at).sort(byStartDesc)[0];
-const lastOf = types => live().filter(e => types.includes(e.type)).sort(byStartDesc)[0];
+// "Last" always means the latest START time that has already happened. A mistyped future time never counts.
+const hasStarted = e => ms(e.start_at) <= Date.now() + MIN;
+const lastOf = types => live().filter(e => types.includes(e.type) && hasStarted(e)).sort(byStartDesc)[0];
+// Logging just after midnight: "11:28 PM" with today's date means yesterday, so move future times back a day.
+function pastTime(iso){ if (!iso || ms(iso) <= Date.now() + MIN) return iso;
+  const d = new Date(iso); d.setDate(d.getDate() - 1); return d.toISOString(); }
+function timeProblem(start, end){
+  if (ms(start) > Date.now() + MIN) return 'Start is in the future';
+  if (end && ms(end) > Date.now() + MIN) return 'End is in the future';
+  if (end && ms(end) < ms(start)) return 'End is before start';
+  return ''; }
 
 /* ---------- schedule (pediatric guidance defaults) ----------
    Sources: AAP/HealthyChildren.org (feeding frequency & amounts), CDC, KidsHealth,
@@ -323,7 +333,7 @@ function sideMs(ev, side, now = Date.now()){
   return (ev.segments || []).filter(s => s.side === side).reduce((a, s) => a + ((s.end ? ms(s.end) : now) - ms(s.start)), 0);
 }
 function lastBreastSide(){
-  const ev = live().filter(e => e.type === 'breast' && e.end_at).sort(byStartDesc)[0];
+  const ev = live().filter(e => e.type === 'breast' && e.end_at && hasStarted(e)).sort(byStartDesc)[0];
   if (!ev) return null;
   if (ev.side_last) return ev.side_last;
   const segs = ev.segments || []; return segs.length ? segs[segs.length - 1].side : null;
@@ -435,8 +445,10 @@ function openAmountSheet(ev, endISO){
   $('#aDiscard').onclick = () => { closeSheet(); discardActive([ev.type], isBottle ? 'Bottle' : 'Pump'); };
   $('#aSave').onclick = () => {
     if (!valid()) return; const e = structuredClone(ev);
-    e.start_at = fromLocalInput($('#aStart').value) || e.start_at;
-    e.end_at = fromLocalInput($('#aEnd').value) || endISO;
+    const sv = $('#aStart').value, nv = $('#aEnd').value;
+    if (sv && sv !== toLocalInput(ev.start_at)) e.start_at = pastTime(fromLocalInput(sv));
+    e.end_at = nv && nv !== toLocalInput(endISO) ? pastTime(fromLocalInput(nv)) : endISO;
+    const bad = timeProblem(e.start_at, e.end_at); if (bad){ toast(bad); return; }
     if (isBottle){ e.amount_oz = +$('#aOz').value; e.milk = milk; }
     else { e.left_oz = +$('#aL').value || 0; e.right_oz = +$('#aR').value || 0; }
     closeSheet(); saveEvent(e, { notify: true });
@@ -626,7 +638,8 @@ function openEditSheet(ev, isNew){
   $('#eCancel').onclick = closeSheet;
   if (!isNew) $('#eDel').onclick = () => { ev.deleted = true; closeSheet(); saveEvent(ev); toast('Entry deleted', 'Undo', () => { ev.deleted = false; saveEvent(ev); }); };
   $('#eSave').onclick = () => {
-    ev.start_at = fromLocalInput($('#eStart').value) || ev.start_at;
+    ev.start_at = pastTime(fromLocalInput($('#eStart').value)) || ev.start_at;
+    if (timeProblem(ev.start_at)){ toast(timeProblem(ev.start_at)); return; }
     if (t === 'diaper'){ ev.diaper = kind; ev.end_at = ev.start_at; }
     if (t === 'breast'){
       const l = Math.max(0, +$('#eL').value || 0) * MIN, r = Math.max(0, +$('#eR').value || 0) * MIN;
@@ -636,11 +649,12 @@ function openEditSheet(ev, isNew){
       if (first[1]) ev.segments.push({ side: first[0], start: new Date(st).toISOString(), end: new Date(st + first[1]).toISOString() });
       const ls = st + first[1]; if (last[1]) ev.segments.push({ side: last[0], start: new Date(ls).toISOString(), end: new Date(ls + last[1]).toISOString() });
       ev.end_at = ev.segments[ev.segments.length - 1].end; ev.side_last = ev.segments[ev.segments.length - 1].side;
+      if (timeProblem(ev.start_at, ev.end_at)){ toast('Those minutes run past now'); return; }
     }
     if (['bottle','pump','sleep'].includes(t)){
-      ev.end_at = fromLocalInput($('#eEnd').value);
+      ev.end_at = pastTime(fromLocalInput($('#eEnd').value));
       if (t !== 'sleep' && !ev.end_at){ toast('Add an end time'); return; }
-      if (ev.end_at && ms(ev.end_at) < ms(ev.start_at)){ toast('End is before start'); return; }
+      const bad = timeProblem(ev.start_at, ev.end_at); if (bad){ toast(bad); return; }
     }
     if (t === 'bottle'){ if (!(+$('#eOz').value > 0)){ toast('Enter the amount'); return; } ev.amount_oz = +$('#eOz').value; ev.milk = milk; }
     if (t === 'pump'){ ev.left_oz = +$('#ePL').value || 0; ev.right_oz = +$('#ePR').value || 0; if (!(ev.left_oz + ev.right_oz > 0)){ toast('Enter the amounts'); return; } }
