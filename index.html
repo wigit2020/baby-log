@@ -60,6 +60,10 @@ header .age{font-size:13px;color:var(--muted);margin-top:2px}
 .badge{position:absolute;top:9px;right:9px;font-size:10px;font-weight:800;letter-spacing:.5px;background:var(--feed);color:#1b1206;padding:3px 7px;border-radius:999px;text-transform:uppercase}
 .session{display:flex;align-items:center;gap:8px;margin-top:10px}
 .session .tot{flex:1;font-size:14px;color:var(--muted)}
+.stepper{display:grid;grid-template-columns:60px 1fr 60px;gap:8px}
+.stepper button{height:56px;border-radius:14px;background:var(--feed-d);color:var(--feed);font-size:30px;font-weight:700;line-height:1;touch-action:manipulation}
+.stepper button:active{background:var(--feed);color:#1b1206}
+.stepper input{height:56px;text-align:center;font-size:24px;font-weight:700}
 .btn{padding:11px 16px;border-radius:12px;background:var(--card2);font-weight:600;font-size:15px}
 .btn.primary{background:var(--feed);color:#1b1206}
 .btn.danger{color:var(--danger)}
@@ -178,6 +182,16 @@ header .age{font-size:13px;color:var(--muted);margin-top:2px}
   <div class="feed-buttons hidden" id="bottleBtns">
     <button class="side" id="btnBottle"><span class="side-name" style="font-size:32px">🍼</span><span class="side-label">Bottle</span><span class="side-time" id="timeBottle">Start</span></button>
     <button class="side" id="btnPump"><span class="side-name" style="font-size:32px">🥛</span><span class="side-label">Pump</span><span class="side-time" id="timePump">Start</span></button>
+  </div>
+  <div class="session hidden" id="bottleSession">
+    <span class="tot" id="bottleTotal"></span>
+    <button class="btn danger" id="bottleDiscard">Discard</button>
+    <button class="btn primary" id="bottleDone">Done</button>
+  </div>
+  <div class="session hidden" id="pumpSession">
+    <span class="tot" id="pumpTotal"></span>
+    <button class="btn danger" id="pumpDiscard">Discard</button>
+    <button class="btn primary" id="pumpDone">Done</button>
   </div>
 </section>
 
@@ -412,18 +426,42 @@ function discardActive(types, label){
 }
 
 /* ---------- FEEDING: bottle & pump ---------- */
-function tapTimer(type){
-  const ev = activeOf([type]);
-  if (!ev){ saveEvent({ id: uid(), type, start_at: nowISO(), end_at: null }); return; }
-  openAmountSheet(ev, nowISO());
+const DEFAULT_OZ = 2.5, DEFAULT_MILK = 'breast', OZ_STEP = 0.5;
+// Timers started before pausing existed have no segments: treat them as one unbroken stretch.
+const timerSegs = ev => ev.segments?.length ? ev.segments : [{ start: ev.start_at, end: ev.end_at || null }];
+const timerMs = (ev, now = Date.now()) => timerSegs(ev).reduce((a, s) => a + ((s.end ? ms(s.end) : now) - ms(s.start)), 0);
+const timerRunning = ev => timerSegs(ev).some(s => !s.end);
+function tapTimer(type){ // start → pause → resume; Done logs it
+  let ev = activeOf([type]); const now = nowISO();
+  if (!ev){ saveEvent({ id: uid(), type, start_at: now, end_at: null, segments: [{ start: now, end: null }] }); return; }
+  ev = structuredClone(ev); ev.segments = timerSegs(ev); const run = runningSeg(ev);
+  if (run) run.end = now; else ev.segments.push({ start: now, end: null });
+  saveEvent(ev);
+}
+function finishTimer(type){
+  const ev = activeOf([type]); if (!ev) return;
+  const segs = timerSegs(ev); openAmountSheet(ev, timerRunning(ev) ? nowISO() : segs[segs.length - 1].end);
+}
+// Fit the start/pause/resume stretches to the final start and end times.
+function fitSegments(ev){
+  const st = ms(ev.start_at), en = ms(ev.end_at);
+  const segs = timerSegs(ev).map(s => ({ ...s, end: s.end || ev.end_at })).filter(s => ms(s.end) > st && ms(s.start) < en);
+  if (!segs.length) segs.push({});
+  segs[0].start = ev.start_at; segs[segs.length - 1].end = ev.end_at; ev.segments = segs;
+}
+const stepperHTML = (id, v) => `<div class="stepper"><button type="button" data-step="-1" aria-label="Less">−</button><input id="${id}" type="number" inputmode="decimal" step="0.25" min="0" value="${v}"><button type="button" data-step="1" aria-label="More">+</button></div>`;
+function wireStepper(id){
+  const inp = $('#' + id);
+  inp.parentElement.querySelectorAll('[data-step]').forEach(b => b.onclick = () => {
+    inp.value = Math.max(OZ_STEP, Math.round(((+inp.value || 0) + b.dataset.step * OZ_STEP) * 100) / 100); inp.dispatchEvent(new Event('input')); });
 }
 function openAmountSheet(ev, endISO){
   const isBottle = ev.type === 'bottle';
-  let milk = ev.milk || 'formula';
+  let milk = ev.milk || DEFAULT_MILK;
   openSheet(`
-    <h3>${isBottle ? '🍼 Bottle' : '🥛 Pump'} · ${fmtDur(ms(endISO) - ms(ev.start_at))}</h3>
+    <h3>${isBottle ? '🍼 Bottle' : '🥛 Pump'} · ${fmtDur(timerMs(ev, ms(endISO)))}</h3>
     ${isBottle ? `
-      <div class="field"><label>Amount (oz) — required</label><input id="aOz" type="number" inputmode="decimal" step="0.25" min="0" placeholder="e.g. 3.5"></div>
+      <div class="field"><label>Amount (oz)</label>${stepperHTML('aOz', ev.amount_oz ?? DEFAULT_OZ)}</div>
       <div class="field"><label>Milk</label><div class="seg" id="aMilk"><button data-v="formula">Formula</button><button data-v="breast">Breast milk</button></div></div>
     ` : `
       <div class="pair">
@@ -434,11 +472,12 @@ function openAmountSheet(ev, endISO){
       <div class="field"><label>Started</label><input id="aStart" type="datetime-local" value="${toLocalInput(ev.start_at)}"></div>
       <div class="field"><label>Ended</label><input id="aEnd" type="datetime-local" value="${toLocalInput(endISO)}"></div>
     </div>
-    <div class="sheet-actions"><button class="btn" id="aKeep">Keep timing</button><button class="btn primary" id="aSave" disabled style="opacity:.4">Save</button></div>
+    <div class="sheet-actions"><button class="btn" id="aKeep">Back to timer</button><button class="btn primary" id="aSave" disabled style="opacity:.4">Save</button></div>
     <button class="btn block danger" id="aDiscard">Discard</button>`);
   const valid = () => isBottle ? +$('#aOz').value > 0 : ($('#aL').value !== '' || $('#aR').value !== '') && (+$('#aL').value + +$('#aR').value) > 0;
   const upd = () => { const ok = valid(); $('#aSave').disabled = !ok; $('#aSave').style.opacity = ok ? 1 : .4; };
   $$('#sheetBody input').forEach(i => i.addEventListener('input', upd));
+  if (isBottle) wireStepper('aOz'); upd();
   if (isBottle){ const setMilk = v => { milk = v; $$('#aMilk button').forEach(b => b.classList.toggle('on', b.dataset.v === v)); };
     setMilk(milk); $$('#aMilk button').forEach(b => b.onclick = () => setMilk(b.dataset.v)); }
   $('#aKeep').onclick = closeSheet;
@@ -449,12 +488,13 @@ function openAmountSheet(ev, endISO){
     if (sv && sv !== toLocalInput(ev.start_at)) e.start_at = pastTime(fromLocalInput(sv));
     e.end_at = nv && nv !== toLocalInput(endISO) ? pastTime(fromLocalInput(nv)) : endISO;
     const bad = timeProblem(e.start_at, e.end_at); if (bad){ toast(bad); return; }
+    fitSegments(e);
     if (isBottle){ e.amount_oz = +$('#aOz').value; e.milk = milk; }
     else { e.left_oz = +$('#aL').value || 0; e.right_oz = +$('#aR').value || 0; }
     closeSheet(); saveEvent(e, { notify: true });
     toast(isBottle ? `Bottle saved · ${fmtOz(e.amount_oz)} oz` : `Pump saved · ${fmtOz(e.left_oz + e.right_oz)} oz`);
   };
-  setTimeout(() => (isBottle ? $('#aOz') : $('#aL')).focus(), 300);
+  if (!isBottle) setTimeout(() => $('#aL')?.focus(), 300);
 }
 
 /* ---------- DIAPER ---------- */
@@ -487,7 +527,7 @@ function renderLive(){
     const running = !lf.end_at;
     let detail = lf.type === 'breast'
       ? (running ? 'Breastfeeding now' : `Breast · ${fmtDur(ms(lf.end_at) - ms(lf.start_at))} · ended ${lf.side_last || ''}`)
-      : (running ? 'Bottle in progress' : `Bottle · ${fmtOz(lf.amount_oz || 0)} oz`);
+      : (running ? (timerRunning(lf) ? 'Bottle in progress' : 'Bottle paused') : `Bottle · ${fmtOz(lf.amount_oz || 0)} oz`);
     $('#feedSub').textContent = `Started ${fmtTime(lf.start_at)} · ${detail}`;
     const mn = lf.type === 'bottle' ? sch.bottleMin : sch.breastMin, mx = lf.type === 'bottle' ? sch.bottleMax : sch.breastMax;
     const a = ms(lf.start_at) + mn*HOUR, b = ms(lf.start_at) + mx*HOUR;
@@ -507,10 +547,13 @@ function renderLive(){
   if (ab) $('#sessTotal').textContent = `Total ${fmtClock(sideMs(ab,'L',now) + sideMs(ab,'R',now))}` + (run ? '' : ' · paused');
 
   for (const [type, id] of [['bottle','Bottle'], ['pump','Pump']]){
-    const a = activeOf([type]); $('#btn' + id).classList.toggle('running', !!a);
-    $('#time' + id).textContent = a ? fmtClock(now - ms(a.start_at)) + ' · Stop' : 'Start';
+    const a = activeOf([type]), on = !!a && timerRunning(a), clock = a ? fmtClock(timerMs(a, now)) : '';
+    $('#btn' + id).classList.toggle('running', on); $('#btn' + id).classList.toggle('paused', !!a && !on);
+    $('#time' + id).textContent = !a ? 'Start' : on ? clock + ' · Pause' : clock + ' · Resume';
+    $('#' + type + 'Session').classList.toggle('hidden', !a || !bottleMode);
+    if (a) $('#' + type + 'Total').textContent = `${id} ${clock}` + (on ? '' : ' · paused');
   }
-  if (!bottleMode && (activeOf(['bottle']) || activeOf(['pump']))) $('#feedNext').textContent = 'Bottle/pump timer running — flip to Bottle';
+  if (!bottleMode && (activeOf(['bottle']) || activeOf(['pump']))) $('#feedNext').textContent = 'Bottle/pump timer open — flip to Bottle';
 
   // diaper
   const ld = lastOf(['diaper']);
@@ -542,7 +585,8 @@ function renderHeader(){ $('#babyName').textContent = settings.babyName || 'Baby
 function dayEvents(d0){ const d1 = d0 + DAY, now = Date.now();
   return live().filter(e => ms(e.start_at) < d1 && (e.end_at ? ms(e.end_at) : now) >= d0); }
 function describe(e){
-  const dur = e.end_at ? fmtDur(ms(e.end_at) - ms(e.start_at)) : 'in progress';
+  const timer = e.type === 'bottle' || e.type === 'pump';
+  const dur = e.end_at ? fmtDur(timer ? timerMs(e) : ms(e.end_at) - ms(e.start_at)) : timer && !timerRunning(e) ? 'paused' : 'in progress';
   switch (e.type){
     case 'breast': return ['🤱', `Breastfeed · ${dur}`, e.end_at ? `L ${fmtDur(sideMs(e,'L'))} · R ${fmtDur(sideMs(e,'R'))} · ended ${e.side_last || '?'}` : ''];
     case 'bottle': return ['🍼', `Bottle · ${e.end_at ? fmtOz(e.amount_oz || 0) + ' oz' : dur}`, e.end_at ? `${e.milk === 'breast' ? 'Breast milk' : 'Formula'} · ${dur}` : ''];
@@ -624,14 +668,15 @@ function openEditSheet(ev, isNew){
       <div class="field"><label>Ended on</label><div class="seg" id="eSide"><button data-v="L">Left</button><button data-v="R">Right</button></div></div>` : ''}
     ${['bottle','pump','sleep'].includes(t) ? `<div class="pair dt"><div class="field"><label>Started</label><input id="eStart" type="datetime-local" value="${toLocalInput(ev.start_at)}"></div>
       <div class="field"><label>Ended${t === 'sleep' ? ' (blank = still asleep)' : ''}</label><input id="eEnd" type="datetime-local" value="${ev.end_at ? toLocalInput(ev.end_at) : ''}"></div></div>` : ''}
-    ${t === 'bottle' ? `<div class="field"><label>Amount (oz)</label><input id="eOz" type="number" inputmode="decimal" step="0.25" value="${ev.amount_oz ?? ''}"></div>
+    ${t === 'bottle' ? `<div class="field"><label>Amount (oz)</label>${stepperHTML('eOz', ev.amount_oz ?? DEFAULT_OZ)}</div>
       <div class="field"><label>Milk</label><div class="seg" id="eMilk"><button data-v="formula">Formula</button><button data-v="breast">Breast milk</button></div></div>` : ''}
     ${t === 'pump' ? `<div class="pair"><div class="field"><label>Left (oz)</label><input id="ePL" type="number" inputmode="decimal" step="0.25" value="${ev.left_oz ?? ''}"></div>
       <div class="field"><label>Right (oz)</label><input id="ePR" type="number" inputmode="decimal" step="0.25" value="${ev.right_oz ?? ''}"></div></div>` : ''}
     <div class="sheet-actions"><button class="btn" id="eCancel">Cancel</button><button class="btn primary" id="eSave">Save</button></div>
     ${isNew ? '' : '<button class="btn block danger" id="eDel">Delete entry</button>'}`);
   const segPick = (sel, val, cb) => { const set = v => { $$(sel + ' button').forEach(b => b.classList.toggle('on', b.dataset.v === v)); cb(v); }; set(val); $$(sel + ' button').forEach(b => b.onclick = () => set(b.dataset.v)); };
-  let kind = ev.diaper || 'wet', side = ev.side_last || 'R', milk = ev.milk || 'formula';
+  let kind = ev.diaper || 'wet', side = ev.side_last || 'R', milk = ev.milk || DEFAULT_MILK;
+  if (t === 'bottle') wireStepper('eOz');
   if (t === 'diaper') segPick('#eKind', kind, v => kind = v);
   if (t === 'breast') segPick('#eSide', side, v => side = v);
   if (t === 'bottle') segPick('#eMilk', milk, v => milk = v);
@@ -658,6 +703,7 @@ function openEditSheet(ev, isNew){
     }
     if (t === 'bottle'){ if (!(+$('#eOz').value > 0)){ toast('Enter the amount'); return; } ev.amount_oz = +$('#eOz').value; ev.milk = milk; }
     if (t === 'pump'){ ev.left_oz = +$('#ePL').value || 0; ev.right_oz = +$('#ePR').value || 0; if (!(ev.left_oz + ev.right_oz > 0)){ toast('Enter the amounts'); return; } }
+    if (t === 'bottle' || t === 'pump') fitSegments(ev);
     closeSheet(); saveEvent(ev); toast(isNew ? 'Entry added' : 'Entry updated');
   };
 }
@@ -826,7 +872,9 @@ const Sync = {
     if (!device.byName && data[0].display_name){ device.byName = data[0].display_name; persistDevice(); }
     const remote = this.household.settings || {};
     if (Object.keys(remote).length){ settings = Object.assign(settings, remote); persistSettings(); } else this.pushSettings();
-    events.forEach(e => { if (!device.pending.includes(e.id)) device.pending.push(e.id); }); persistDevice();
+    // Upload entries the shared log has never seen, without ever overwriting ones it already has.
+    if (events.length){ const { error: e2 } = await this.sb.from('events').upsert(events.map(e => this.toRow(e)), { onConflict: 'id', ignoreDuplicates: true });
+      if (e2) throw e2; }
     await this.pull(); this.subscribe(); this.setStatus('synced'); await this.flush(); renderAll();
   },
   toRow(e){ const { id, type, start_at, end_at, by, updated_at, deleted, ...data } = e;
@@ -835,7 +883,11 @@ const Sync = {
   merge(rows){ let changed = false;
     for (const r of rows){ const e = this.fromRow(r); const i = events.findIndex(x => x.id === e.id);
       if (i < 0){ events.push(e); changed = true; }
-      else if (ms(e.updated_at) >= ms(events[i].updated_at || 0) && !device.pending.includes(e.id)){ events[i] = e; changed = true; } }
+      else { // the most recent edit wins, whichever phone made it
+        const theirs = ms(e.updated_at), ours = ms(events[i].updated_at || 0), waiting = device.pending.includes(e.id);
+        if (theirs > ours || (theirs === ours && !waiting)){ events[i] = e; changed = true; if (waiting) device.pending = device.pending.filter(id => id !== e.id); }
+        else if (ours > theirs && !waiting) device.pending.push(e.id); } }
+    persistDevice();
     if (changed){ persistEvents(); renderAll(); } },
   async pull(){ if (!this.H) return;
     const since = new Date(Date.now() - 45*DAY).toISOString();
@@ -910,6 +962,10 @@ $('#sessEdit').onclick = openFeedTimeSheet;
 $('#sessDiscard').onclick = () => discardActive(['breast'], 'Feed');
 $('#btnBottle').onclick = () => tapTimer('bottle');
 $('#btnPump').onclick = () => tapTimer('pump');
+$('#bottleDone').onclick = () => finishTimer('bottle');
+$('#pumpDone').onclick = () => finishTimer('pump');
+$('#bottleDiscard').onclick = () => discardActive(['bottle'], 'Bottle');
+$('#pumpDiscard').onclick = () => discardActive(['pump'], 'Pump');
 $('#modeBtn').onclick = () => { device.feedMode = device.feedMode === 'bottle' ? 'breast' : 'bottle'; persistDevice(); renderLive(); };
 $('#diaperBtn').onclick = () => setDiaperOpen(true);
 $('#diaperCancel').onclick = () => setDiaperOpen(false);
